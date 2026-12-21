@@ -1,7 +1,8 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import { Button, buttonClass } from '@/components/ui/button';
 import { Field, TextInput } from '@/components/ui/field';
 import { CentredShell } from '@/layouts/CentredShell';
+import type { SharedProps } from '@/types';
 
 interface Props {
     /** The instance has no accounts yet: this page makes the first. */
@@ -10,24 +11,23 @@ interface Props {
     step: 'email' | 'password';
     /** The email the first step took, if any. */
     email: string;
-    /** Whether the instance's SSO is configured. */
+    /** Whether the instance's OIDC provider is configured. */
     sso?: boolean;
 }
 
 export default function SignIn({ setup, step, email, sso = false }: Props) {
+    const { passwords } = usePage<SharedProps>().props;
     if (setup) {
         return (
             <CentredShell
                 title="Create First Account"
                 lead={
-                    sso
-                        ? 'The first person to sign in through SSO is the instance admin.'
-                        : 'This account is the instance admin.'
+                    sso ? 'The first person to sign in is the instance admin.' : 'This account is the instance admin.'
                 }
             >
                 {sso ? (
                     <a href="/auth/oidc" className={buttonClass('primary')}>
-                        Continue with SSO
+                        Sign In
                     </a>
                 ) : (
                     <FirstAccount />
@@ -37,7 +37,15 @@ export default function SignIn({ setup, step, email, sso = false }: Props) {
     }
     return (
         <CentredShell title="Sign In">
-            {step === 'password' ? <PasswordStep email={email} /> : <EmailStep email={email} sso={sso} />}
+            {!passwords && sso ? (
+                <a href="/auth/oidc" className={buttonClass('primary')}>
+                    Sign In
+                </a>
+            ) : step === 'password' ? (
+                <PasswordStep email={email} />
+            ) : (
+                <EmailStep email={email} sso={sso} />
+            )}
         </CentredShell>
     );
 }
@@ -67,9 +75,14 @@ function EmailStep({ email, sso }: { email: string; sso: boolean }) {
                 </Button>
             </form>
             {sso && (
-                <a href="/auth/oidc" className={buttonClass('secondary')}>
-                    Sign In with SSO
-                </a>
+                <>
+                    <div className="type-label flex items-center gap-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+                        or
+                    </div>
+                    <a href="/auth/oidc" className={buttonClass('secondary')}>
+                        Sign In with OIDC
+                    </a>
+                </>
             )}
         </div>
     );

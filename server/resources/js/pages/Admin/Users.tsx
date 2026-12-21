@@ -84,8 +84,8 @@ export default function Users({ users, q, me }: Props) {
                                     </td>
                                     <td className="pr-4 text-mute">{u.email}</td>
                                     <td className="pr-4 whitespace-nowrap text-mute">
-                                        {[u.password && 'Password', u.sso && 'SSO'].filter(Boolean).join(', ') ||
-                                            'SSO only'}
+                                        {[u.password && 'Password', u.sso && 'OIDC'].filter(Boolean).join(', ') ||
+                                            'OIDC only'}
                                     </td>
                                     <td className="w-px text-right">
                                         <Menu
@@ -152,7 +152,7 @@ function NewUser({ passwords }: { passwords: boolean }) {
                 <div className="w-full md:w-44">
                     <Field
                         label="Password (optional)"
-                        hint="Blank signs in with SSO only."
+                        hint="Blank signs in with OIDC only."
                         error={form.errors.password}
                     >
                         <TextInput

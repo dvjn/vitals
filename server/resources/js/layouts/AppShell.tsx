@@ -48,18 +48,16 @@ export function AppShell({
                             aria-label={section.label}
                             className="flex flex-none gap-5 overflow-x-auto border-b border-line [scrollbar-width:none]"
                         >
-                            {section.links
-                                .filter((l) => !l.password || page.props.passwords)
-                                .map((l) => (
-                                    <Link
-                                        key={l.href}
-                                        href={l.href}
-                                        aria-current={path === l.href ? 'page' : undefined}
-                                        className={`-mb-px flex h-row flex-none items-center border-b-3 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase ${focusRing} ${path === l.href ? 'border-fg text-fg dark:border-accent' : 'border-transparent text-mute hover:text-fg'}`}
-                                    >
-                                        {l.label}
-                                    </Link>
-                                ))}
+                            {section.links.map((l) => (
+                                <Link
+                                    key={l.href}
+                                    href={l.href}
+                                    aria-current={path === l.href ? 'page' : undefined}
+                                    className={`-mb-px flex h-row flex-none items-center border-b-3 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase ${focusRing} ${path === l.href ? 'border-fg text-fg dark:border-accent' : 'border-transparent text-mute hover:text-fg'}`}
+                                >
+                                    {l.label}
+                                </Link>
+                            ))}
                         </nav>
                     )}
                     <div className="min-w-0 flex-1">{children}</div>

@@ -12,8 +12,11 @@ import (
 	"app/handlers/account"
 	"app/handlers/accountpasswords"
 	"app/handlers/accounts"
-	"app/handlers/adminpasswordsignin"
-	"app/handlers/adminsso"
+	"app/handlers/accountsignin"
+	"app/handlers/adminsignin"
+	"app/handlers/adminsigninnewaccounts"
+	"app/handlers/adminsigninpasswords"
+	"app/handlers/adminsigninprovider"
 	"app/handlers/adminuserpasswords"
 	"app/handlers/adminusers"
 	"app/handlers/home"
@@ -44,18 +47,19 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/", home.Show).Name("home")
 		route.Get("/account", account.Edit)
 		route.Patch("/account", account.Update)
-		route.Get("/account/password", accountpasswords.Edit)
-		route.Put("/account/password", accountpasswords.Update)
+		route.Get("/account/sign-in", accountsignin.Edit)
+		route.Put("/account/sign-in/password", accountpasswords.Update)
 		route.Redirect("/admin", "/admin/users")
 		route.Get("/admin/users", adminusers.Index)
 		route.Post("/admin/users", adminusers.Store)
 		route.Patch("/admin/users/{user}", adminusers.Update)
 		route.Delete("/admin/users/{user}", adminusers.Destroy)
 		route.Put("/admin/users/{user}/password", adminuserpasswords.Update)
-		route.Get("/admin/sso", adminsso.Edit)
-		route.Put("/admin/sso", adminsso.Update)
-		route.Delete("/admin/sso", adminsso.Destroy)
-		route.Put("/admin/sso/passwords", adminpasswordsignin.Update)
+		route.Get("/admin/sign-in", adminsignin.Edit)
+		route.Put("/admin/sign-in/provider", adminsigninprovider.Update)
+		route.Delete("/admin/sign-in/provider", adminsigninprovider.Destroy)
+		route.Put("/admin/sign-in/passwords", adminsigninpasswords.Update)
+		route.Put("/admin/sign-in/new-accounts", adminsigninnewaccounts.Update)
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

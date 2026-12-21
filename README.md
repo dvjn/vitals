@@ -11,7 +11,7 @@ A personal health warehouse: one store for activity, heart rate, sleep and other
 ```sh
 mise install
 mise run dev     # Postgres, server, queue worker, Vite
-mise run dev:sso # the mock SSO provider the default OIDC settings point at
+mise run dev:sso # the mock OIDC provider the default OIDC settings point at
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
 ```
 

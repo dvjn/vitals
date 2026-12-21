@@ -109,6 +109,7 @@ func TestWithPasswordsOffEveryEmailGoesToTheProvider(t *testing.T) {
 	client := tests.New(t, oidcEnv(issuer, "true"), passwordsEnv("false"))
 	user := client.Create(factories.User)
 
+	client.Get("/login").AssertInertia("SignIn").AssertProp("passwords", false).AssertProp("sso", true)
 	for _, email := range []string{user.Email, "nobody@example.test"} {
 		client.Post("/login/email", url.Values{"email": {email}}).
 			AssertRedirect("/auth/oidc?" + url.Values{"login_hint": {email}}.Encode())
