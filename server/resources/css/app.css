@@ -1,0 +1,103 @@
+@import '@ui-sdk/core/layer.css';
+
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../storage';
+
+/* A1 · Console Mono: one monospace face, hairlines instead of cards, square
+   corners, amber as the only colour. */
+@theme {
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --color-bg: var(--bg);
+    --color-fg: var(--fg);
+    --color-mute: var(--mute);
+    --color-line: var(--line);
+    --color-line-strong: var(--line-strong);
+    --color-soft: var(--soft);
+    --color-accent: var(--accent);
+    --color-accent-soft: var(--accent-soft);
+    --color-accent-text: var(--accent-text);
+    --color-on-accent: var(--on-accent);
+    --color-danger: var(--danger);
+
+    /* Sizes on the 4px grid, in rem so they follow the reader's font size. */
+    --spacing-row: 1.75rem; /* nav, menu and list rows, the footer */
+    --spacing-control: 2rem; /* buttons, inputs, header strips */
+    --spacing-bar: 3rem; /* the top bars and dialog headers */
+    --text-body: 0.8125rem;
+    --text-body--line-height: 1.25rem;
+    --text-meta: 0.6875rem;
+    --text-meta--line-height: 1rem;
+    --shadow-popup: 0 8px 24px rgb(0 0 0 / 0.18);
+    --shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.3);
+    --shadow-edge: 1px 0 0 var(--line); /* a right border that takes no space */
+}
+
+:root {
+    --bg: #fbfaf7;
+    --fg: #1d1c1a;
+    --mute: #78746c;
+    --line: #e3e0d8;
+    --line-strong: #d5d1c7; /* hover on a --line fill */
+    --soft: #f2f0ea;
+    --accent: #c46a00;
+    --accent-soft: #fbecd6;
+    /* Amber as text: --accent is under 4.5:1 on the light background. */
+    --accent-text: #9c5400;
+    --on-accent: #1d1c1a;
+    --danger: #b42318;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #121110;
+        --fg: #ebe9e4;
+        --mute: #8d8980;
+        --line: #2a2825;
+        --line-strong: #383531;
+        --soft: #1b1a18;
+        --accent: #f0a23a;
+        --accent-soft: #2e2313;
+        --accent-text: #f0a23a;
+        --on-accent: #1a1206;
+        --danger: #f97066;
+    }
+}
+
+/* A popup inside its trigger's width, 8px in from each side. */
+@utility w-anchor-inset {
+    width: calc(var(--anchor-width) - 1rem);
+}
+
+html,
+body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+}
+
+/* On body, not html: rem stays 16px so Tailwind's spacing steps are whole 4px. */
+body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+}
+
+@layer base {
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+        color: inherit;
+    }
+}
+
+::selection {
+    background: var(--accent-soft);
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 0.35);
+}
