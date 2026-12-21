@@ -11,4 +11,6 @@ var All = []db.Migration{
 	{Name: "2026_12_21_000001_create_user_identities_table", Run: createUserIdentitiesTable},
 	{Name: "2026_12_21_000002_create_instance_settings_table", Run: createInstanceSettingsTable},
 	{Name: "2026_12_21_000003_create_raw_records_table", Run: createRawRecordsTable},
+	{Name: "2026_12_21_000004_create_imports_table", Run: createImportsTable},
+	{Name: "2026_12_21_000005_create_raw_files_table", Run: createRawFilesTable},
 }

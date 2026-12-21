@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -20,6 +21,7 @@ import (
 	"app/handlers/adminuserpasswords"
 	"app/handlers/adminusers"
 	"app/handlers/home"
+	"app/handlers/imports"
 	"app/handlers/oidcsessions"
 	"app/handlers/sessions"
 	"app/handlers/signinemails"
@@ -45,6 +47,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", home.Show).Name("home")
+		route.Get("/imports", imports.Index)
+		// An archive can run to gigabytes: no size limit, and time to store it.
+		route.Post("/imports", imports.Store).
+			Limits(web.Limits{Uploads: web.NoLimit}).
+			Timeout(30 * time.Minute)
 		route.Get("/account", account.Edit)
 		route.Patch("/account", account.Update)
 		route.Get("/account/sign-in", accountsignin.Edit)
