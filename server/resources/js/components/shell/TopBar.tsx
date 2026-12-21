@@ -15,7 +15,8 @@ interface Tab {
 /**
  * The top of every signed-in page: the app's mark, its places as slanted tabs
  * (Home, Account, and Admin for instance admins), and the person's menu. Below
- * `md` the tabs take a row of their own under the mark.
+ * `md` the tabs take a row of their own under the mark, sharing it equally; below
+ * `sm` they drop their icons.
  */
 export function TopBar() {
     const page = usePage<SharedProps>();
@@ -33,17 +34,17 @@ export function TopBar() {
             </Link>
             <nav
                 aria-label="App"
-                className="order-3 -mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 pt-1 pb-3 [scrollbar-width:none] md:order-none md:-mx-2 md:w-auto md:px-2 md:py-1"
+                className="order-3 flex w-full gap-1 px-1 pt-1 pb-3 md:order-none md:-mx-2 md:w-auto md:px-2 md:py-1"
             >
                 {tabs.map((t) => (
                     <Link
                         key={t.href}
                         href={t.href}
                         aria-current={t.current ? 'page' : undefined}
-                        className={`slant flex h-control flex-none items-center rounded-sm px-4 type-display text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
+                        className={`slant flex h-control min-w-0 flex-1 items-center justify-center rounded-sm px-2 type-display text-base sm:flex-none sm:px-4 sm:text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
                     >
                         <span className="unslant inline-flex items-center gap-1.5">
-                            <t.icon size={16} aria-hidden="true" />
+                            <t.icon size={16} aria-hidden="true" className="max-sm:hidden" />
                             {t.label}
                         </span>
                     </Link>
