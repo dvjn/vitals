@@ -15,7 +15,7 @@ import (
 )
 
 // Edit shows the instance's SSO provider, without the secret, and which of
-// its settings the environment sets.
+// its settings the environment sets, with whether passwords sign people in.
 func Edit(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ManageInstance()); err != nil {
 		return web.Fail(err)
@@ -24,7 +24,15 @@ func Edit(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	passwords, err := actions.LoadPasswordSignIn(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 	return inertia.Render("Admin/SSO", inertia.Props{
+		"password_sign_in": map[string]any{
+			"on":     passwords.On(),
+			"locked": passwords.LockedBy,
+		},
 		"sso": map[string]any{
 			"issuer":         sso.Issuer,
 			"client_id":      sso.ClientID,

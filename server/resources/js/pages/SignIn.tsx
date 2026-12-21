@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { Button, buttonClass } from '@/components/ui/button';
 import { Field, TextInput } from '@/components/ui/field';
 import { CentredShell } from '@/layouts/CentredShell';
@@ -6,23 +6,64 @@ import { CentredShell } from '@/layouts/CentredShell';
 interface Props {
     /** The instance has no accounts yet: this page makes the first. */
     setup: boolean;
+    /** Signing in asks for the email first, then, if the account signs in with one, the password. */
+    step: 'email' | 'password';
+    /** The email the first step took, if any. */
+    email: string;
     /** Whether the instance's SSO is configured. */
-    sso: boolean;
+    sso?: boolean;
 }
 
-export default function SignIn({ setup, sso }: Props) {
+export default function SignIn({ setup, step, email, sso = false }: Props) {
+    if (setup) {
+        return (
+            <CentredShell title="Create First Account" lead="This account is the instance admin.">
+                <FirstAccount />
+            </CentredShell>
+        );
+    }
     return (
-        <CentredShell
-            title={setup ? 'Create First Account' : 'Sign In'}
-            lead={setup ? 'This account is the instance admin.' : undefined}
-        >
-            {setup ? <FirstAccount /> : <PasswordForm sso={sso} />}
+        <CentredShell title="Sign In">
+            {step === 'password' ? <PasswordStep email={email} /> : <EmailStep email={email} sso={sso} />}
         </CentredShell>
     );
 }
 
-function PasswordForm({ sso }: { sso: boolean }) {
-    const form = useForm({ email: '', password: '' });
+function EmailStep({ email, sso }: { email: string; sso: boolean }) {
+    const form = useForm({ email });
+    return (
+        <div className="flex flex-col gap-3">
+            <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!form.processing) form.post('/login/email');
+                }}
+            >
+                <Field label="Email" error={form.errors.email}>
+                    <TextInput
+                        type="email"
+                        autoComplete="username"
+                        autoFocus
+                        value={form.data.email}
+                        onChange={(e) => form.setData('email', e.target.value)}
+                    />
+                </Field>
+                <Button type="submit" variant="primary" disabled={form.processing}>
+                    Continue
+                </Button>
+            </form>
+            {sso && (
+                <a href="/auth/oidc" className={buttonClass('secondary')}>
+                    Sign In with SSO
+                </a>
+            )}
+        </div>
+    );
+}
+
+function PasswordStep({ email }: { email: string }) {
+    const form = useForm({ email, password: '' });
     return (
         <form
             className="flex flex-col gap-3"
@@ -31,19 +72,23 @@ function PasswordForm({ sso }: { sso: boolean }) {
                 if (!form.processing) form.post('/login', { onFinish: () => form.reset('password') });
             }}
         >
-            <Field label="Email" error={form.errors.email}>
-                <TextInput
-                    type="email"
-                    autoComplete="username"
-                    autoFocus
-                    value={form.data.email}
-                    onChange={(e) => form.setData('email', e.target.value)}
-                />
-            </Field>
+            <div className="flex min-w-0 items-center gap-3 rounded-control bg-card px-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-semibold">{email}</span>
+                <Link href="/login" className="type-label hover:text-fg">
+                    Change
+                </Link>
+            </div>
+            {form.errors.email && (
+                <p role="alert" className="text-danger">
+                    {form.errors.email}
+                </p>
+            )}
+            <input type="email" name="email" autoComplete="username" value={email} readOnly hidden />
             <Field label="Password" error={form.errors.password}>
                 <TextInput
                     type="password"
                     autoComplete="current-password"
+                    autoFocus
                     value={form.data.password}
                     onChange={(e) => form.setData('password', e.target.value)}
                 />
@@ -51,11 +96,6 @@ function PasswordForm({ sso }: { sso: boolean }) {
             <Button type="submit" variant="primary" disabled={form.processing}>
                 Sign In
             </Button>
-            {sso && (
-                <a href="/auth/oidc" className={buttonClass('secondary')}>
-                    Use SSO
-                </a>
-            )}
         </form>
     );
 }

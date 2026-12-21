@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { Ellipsis, KeyRound, Shield, ShieldOff, Trash } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { emptyText, ListSearch, Pager, searchKey } from '@/components/ListTools';
@@ -9,7 +9,7 @@ import { Field, TextInput } from '@/components/ui/field';
 import { Menu, type MenuAction } from '@/components/ui/menu';
 import { row, Table } from '@/components/ui/table';
 import { AppShell } from '@/layouts/AppShell';
-import type { Paged } from '@/types';
+import type { Paged, SharedProps } from '@/types';
 
 interface Account {
     id: number;
@@ -36,6 +36,7 @@ const badge =
 type Open = { id: number; kind: 'password' | 'remove' } | { id: number; kind: 'failed'; message: string };
 
 export default function Users({ users, q, me }: Props) {
+    const { passwords } = usePage<SharedProps>().props;
     const [open, setOpen] = useState<Open | null>(null);
     const fail = (u: Account) => (e: Record<string, string>) =>
         setOpen({ id: u.id, kind: 'failed', message: Object.values(e).join(' ') });
@@ -51,7 +52,9 @@ export default function Users({ users, q, me }: Props) {
         };
         if (u.id === me) return [admin];
         return [
-            { label: 'Set Password', icon: KeyRound, onSelect: () => setOpen({ id: u.id, kind: 'password' }) },
+            ...(passwords
+                ? [{ label: 'Set Password', icon: KeyRound, onSelect: () => setOpen({ id: u.id, kind: 'password' }) }]
+                : []),
             admin,
             {
                 label: 'Remove',
@@ -66,7 +69,7 @@ export default function Users({ users, q, me }: Props) {
         <AppShell section={adminSection} keys={[searchKey]}>
             <PageBody>
                 <PageSection title="Add User">
-                    <NewUser />
+                    <NewUser passwords={passwords} />
                 </PageSection>
                 <PageSection>
                     <ListSearch q={q} only={only} label="Search users" />
@@ -120,7 +123,7 @@ export default function Users({ users, q, me }: Props) {
     );
 }
 
-function NewUser() {
+function NewUser({ passwords }: { passwords: boolean }) {
     const form = useForm({ name: '', email: '', password: '' });
     return (
         <form
@@ -145,16 +148,22 @@ function NewUser() {
                     />
                 </Field>
             </div>
-            <div className="w-full md:w-44">
-                <Field label="Password (optional)" hint="Blank signs in with SSO only." error={form.errors.password}>
-                    <TextInput
-                        type="password"
-                        autoComplete="new-password"
-                        value={form.data.password}
-                        onChange={(e) => form.setData('password', e.target.value)}
-                    />
-                </Field>
-            </div>
+            {passwords && (
+                <div className="w-full md:w-44">
+                    <Field
+                        label="Password (optional)"
+                        hint="Blank signs in with SSO only."
+                        error={form.errors.password}
+                    >
+                        <TextInput
+                            type="password"
+                            autoComplete="new-password"
+                            value={form.data.password}
+                            onChange={(e) => form.setData('password', e.target.value)}
+                        />
+                    </Field>
+                </div>
+            )}
             <Button type="submit" variant="primary" disabled={form.processing} className="md:mt-6">
                 Add User
             </Button>

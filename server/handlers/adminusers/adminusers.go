@@ -72,6 +72,15 @@ func Store(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	if form.Password != "" {
+		passwords, err := actions.LoadPasswordSignIn(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !passwords.On() {
+			return web.Invalid("password", "Password sign-in is off. Leave it blank.")
+		}
+	}
 	if _, err := actions.CreateUser(r, form.Name, form.Email, form.Password, false); err != nil {
 		return web.Fail(err)
 	}

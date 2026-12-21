@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { CopyValue } from '@/components/CopyValue';
 import { PageBody, PageSection } from '@/components/PageBody';
 import { ReadOnly } from '@/components/ReadOnly';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field, TextInput } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { AppShell } from '@/layouts/AppShell';
+import type { SharedProps } from '@/types';
 
 type Setting = 'issuer' | 'client_id' | 'client_secret' | 'redirect_uri' | 'auto_provision';
 
@@ -25,11 +26,18 @@ interface InstanceSSO {
     stored: boolean;
 }
 
-export default function SSO({ sso }: { sso: InstanceSSO }) {
+interface PasswordSignIn {
+    on: boolean;
+    /** The environment variable that sets it, if one does. */
+    locked: string;
+}
+
+export default function SSO({ sso, password_sign_in }: { sso: InstanceSSO; password_sign_in: PasswordSignIn }) {
     return (
-        <AppShell section={adminSection} actions={sso.read_only && <ReadOnly why="Set by the environment" />}>
+        <AppShell section={adminSection}>
             <PageBody>
                 <Provider key={sso.stored || sso.configured ? 'saved' : 'new'} sso={sso} />
+                <Passwords setting={password_sign_in} sso={sso.configured} />
             </PageBody>
         </AppShell>
     );
@@ -41,6 +49,36 @@ function SetBy({ variable }: { variable: string }) {
         <>
             Set by <code className="font-mono">{variable}</code>
         </>
+    );
+}
+
+/** Whether passwords sign people in, which goes off only while SSO is configured. */
+function Passwords({ setting, sso }: { setting: PasswordSignIn; sso: boolean }) {
+    const { errors } = usePage<SharedProps>().props;
+    const hint = setting.locked ? (
+        <SetBy variable={setting.locked} />
+    ) : !sso ? (
+        'Set up SSO above to turn this off.'
+    ) : setting.on ? (
+        'Off, everyone signs in with SSO, and passwords can’t be set.'
+    ) : (
+        'Everyone signs in with SSO.'
+    );
+    return (
+        <PageSection title="Passwords">
+            <Switch
+                label="Password sign-in"
+                hint={hint}
+                disabled={!!setting.locked || (!sso && setting.on)}
+                checked={setting.on}
+                onChange={(on) => router.put('/admin/sso/passwords', { on }, { preserveScroll: true })}
+            />
+            {errors.on && (
+                <p role="alert" className="text-danger">
+                    {errors.on}
+                </p>
+            )}
+        </PageSection>
     );
 }
 
@@ -56,7 +94,19 @@ function Provider({ sso }: { sso: InstanceSSO }) {
     const hint = (setting: Setting, otherwise?: string) =>
         locked[setting] ? <SetBy variable={locked[setting]} /> : otherwise;
     return (
-        <PageSection lead="This instance's OpenID Connect provider. People sign in with it from the sign-in page.">
+        <PageSection
+            title="Provider"
+            lead={
+                <>
+                    This instance's OpenID Connect provider. People sign in with it from the sign-in page.
+                    {sso.read_only && (
+                        <span className="mt-1 block">
+                            <ReadOnly why="Set by the environment" />
+                        </span>
+                    )}
+                </>
+            }
+        >
             <form
                 className="flex md:max-w-sm flex-col gap-3"
                 onSubmit={(e) => {

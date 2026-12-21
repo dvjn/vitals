@@ -1,5 +1,7 @@
 export interface SharedProps {
     name: string;
+    /** Whether passwords sign people in; off, only SSO does. */
+    passwords: boolean;
     user?: { id: number; name: string; email: string; admin: boolean };
     errors: Record<string, string>;
     [key: string]: unknown;
