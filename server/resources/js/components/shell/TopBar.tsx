@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { Activity, LogOut, Server, User, type LucideIcon } from 'lucide-react';
+import { Activity, Import, LogOut, Server, User, type LucideIcon } from 'lucide-react';
 import { Brand } from '@/components/Brand';
 import { Menu } from '@/components/ui/menu';
 import { buttonRing } from '@/components/ui/styles';
@@ -14,9 +14,9 @@ interface Tab {
 
 /**
  * The top of every signed-in page: the app's mark, its places as slanted tabs
- * (Home, Account, and Admin for instance admins), and the person's menu. Below
- * `md` the tabs take a row of their own under the mark, sharing it equally; below
- * `sm` they drop their icons.
+ * (Home, Imports, Account, and Admin for instance admins), and the person's menu.
+ * Below `md` the tabs take a row of their own under the mark, sharing it
+ * equally; below `sm` they drop their icons.
  */
 export function TopBar() {
     const page = usePage<SharedProps>();
@@ -24,6 +24,7 @@ export function TopBar() {
     const path = page.url.split('?')[0];
     const tabs: Tab[] = [
         { href: '/', label: 'Home', icon: Activity, current: path === '/' },
+        { href: '/imports', label: 'Imports', icon: Import, current: path.startsWith('/imports') },
         { href: '/account', label: 'Account', icon: User, current: path.startsWith('/account') },
         ...(user?.admin ? [{ href: '/admin', label: 'Admin', icon: Server, current: path.startsWith('/admin') }] : []),
     ];

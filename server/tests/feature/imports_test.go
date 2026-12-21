@@ -1,0 +1,242 @@
+package feature_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+
+	"app/database/factories"
+	"app/jobs"
+	"app/models"
+	"app/tests"
+)
+
+type entry struct{ name, content string }
+
+func zipOf(t *testing.T, entries ...entry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	for _, e := range entries {
+		w, err := archive.Create(e.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(e.content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func importArchive(client *laraveltest.Client, user *models.User, kind, name string, content []byte) *webtest.Response {
+	return client.ActingAs(user).Upload("/imports", url.Values{"kind": {kind}}, webtest.File{
+		Field: "archive", Name: name, Content: content,
+	})
+}
+
+func latestImport(t *testing.T, client *laraveltest.Client) models.Import {
+	t.Helper()
+	imp, err := model.Query[models.Import]().OrderByDesc("id").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return imp
+}
+
+func assertImported(t *testing.T, imp models.Import, status string, created, unchanged, skipped int) {
+	t.Helper()
+	if imp.Status != status || imp.Created != created || imp.Unchanged != unchanged || imp.Skipped != skipped {
+		t.Fatalf("import = %s, created %d, unchanged %d, skipped %d (error %v); want %s, %d, %d, %d",
+			imp.Status, imp.Created, imp.Unchanged, imp.Skipped, imp.Error, status, created, unchanged, skipped)
+	}
+}
+
+func payloadOf(t *testing.T, client *laraveltest.Client, source, externalID string) map[string]any {
+	t.Helper()
+	record, err := model.Query[models.RawRecord]().
+		WhereEq("source", source).WhereEq("external_id", externalID).First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(record.Payload.V, &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
+const fitBytes = "\x0e\x10fake-fit-bytes"
+
+func stravaArchive(t *testing.T) []byte {
+	return zipOf(t,
+		entry{"activities.csv", "\ufeffActivity ID,Activity Date,Activity Name,Distance,Filename,Distance\n" +
+			"123,\"Jan 2, 2024, 7:04:05\u202fAM\",Morning Run,10.2,activities/123.fit.gz,10200.0\n" +
+			"124,\"Jan 3, 2024, 6:00:00 PM\",Evening Run,5.0,activities/124.gpx,5000.0\n" +
+			"125,\"Jan 4, 2024, 8:00:00 AM\",Treadmill,3.0,,3000.0\n"},
+		entry{"activities/123.fit.gz", fitBytes},
+		entry{"activities/124.gpx", "<gpx></gpx>"},
+		entry{"profile.csv", "Athlete ID\n1\n"},
+	)
+}
+
+func TestAStravaArchiveImportsItsActivitiesAndFiles(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+
+	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t)).AssertRedirect("/imports")
+
+	imp := latestImport(t, client)
+	assertImported(t, imp, models.ImportDone, 3, 0, 0)
+	client.AssertDatabaseCount("raw_records", 3)
+	client.AssertDatabaseHas("raw_records", db.Values{"source": "strava", "kind": "activity", "external_id": "125"})
+	client.AssertDatabaseCount("raw_files", 2)
+
+	run := payloadOf(t, client, "strava", "123")
+	if run["Distance"] != "10.2" || run["Distance#2"] != "10200.0" || run["Activity Name"] != "Morning Run" {
+		t.Fatalf("payload = %v", run)
+	}
+	sum := sha256.Sum256([]byte(fitBytes))
+	fit := hex.EncodeToString(sum[:])
+	if file, _ := run["file"].(map[string]any); file["sha256"] != fit || file["name"] != "123.fit.gz" {
+		t.Fatalf("file = %v", run["file"])
+	}
+	client.AssertDatabaseHas("raw_files", db.Values{"user_id": user.ID, "sha256": fit, "media_type": "application/gzip"})
+	client.Disk("local").
+		AssertContents(fmt.Sprintf("raw-files/%d/%s/%s", user.ID, fit[:2], fit), fitBytes).
+		AssertMissing(imp.Path)
+	if _, ok := payloadOf(t, client, "strava", "125")["file"]; ok {
+		t.Fatal("a manual activity has no file")
+	}
+
+	record, err := model.Query[models.RawRecord]().WhereEq("external_id", "123").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.RecordedAt == nil || record.RecordedAt.UTC().Format("2006-01-02T15:04:05") != "2024-01-02T07:04:05" {
+		t.Fatalf("recorded_at = %v", record.RecordedAt)
+	}
+}
+
+func TestImportingTheSameArchiveAgainChangesNothing(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+
+	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t))
+	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t))
+
+	assertImported(t, latestImport(t, client), models.ImportDone, 0, 3, 0)
+	client.AssertDatabaseCount("raw_records", 3)
+	client.AssertDatabaseCount("raw_files", 2)
+}
+
+func takeoutArchive(t *testing.T) []byte {
+	return zipOf(t,
+		entry{"Takeout/Google Health/Health Fitness Data_GoogleData/heart_rate-2024-01-01.csv",
+			"timestamp,bpm,source\n2024-01-01T08:00:00Z,61,watch\n2024-01-01T08:00:00Z,62,phone\n2024-01-01T08:01:00Z,63,watch\n"},
+		entry{"Takeout/Fitbit/Global Export Data/heart_rate-2024-01-01.json",
+			`[{"dateTime":"01/01/24 08:00:00","value":{"bpm":60,"confidence":2}},{"dateTime":"01/01/24 08:00:05","value":{"bpm":61,"confidence":2}}]`},
+		entry{"Takeout/Fitbit/Global Export Data/heart_rate-2024-01-02.json",
+			`[{"dateTime":"01/02/24 08:00:00","value":{"bpm":58,"confidence":3}}]`},
+		entry{"Takeout/Fitbit/Global Export Data/profile.json", `{"name":"Runner","height":170}`},
+		entry{"Takeout/Fit/Activities/2024-01-05T07_00_00Z_Running.tcx", "<TrainingCenterDatabase/>"},
+		entry{"Takeout/Google Health/Health Fitness Data_GoogleData/heart_rate_readme.txt", "About these files."},
+		entry{"Takeout/Fitbit/Global Export Data/broken.json", `[{"dateTime":`},
+		entry{"Takeout/archive_browser.html", "<html></html>"},
+	)
+}
+
+func TestATakeoutImportStoresRowsAndSkipsWhatItCantRead(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+
+	importArchive(client, &user, "google-takeout", "takeout-001.zip", takeoutArchive(t)).AssertRedirect("/imports")
+
+	assertImported(t, latestImport(t, client), models.ImportDone, 8, 0, 3)
+	client.AssertDatabaseCount("raw_records", 8)
+	for kind, n := range map[string]int{
+		"google_health/health_fitness_data_googledata/heart_rate": 3,
+		"fitbit/global_export_data/heart_rate":                    3,
+		"fitbit/global_export_data/profile":                       1,
+		"fit/activities/2024-01-05t07_00_00z_running":             1,
+	} {
+		count, err := db.Table("raw_records").WhereEq("source", "google-takeout").WhereEq("kind", kind).Count(client.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int(count) != n {
+			t.Errorf("%s: %d records, want %d", kind, count, n)
+		}
+	}
+	client.AssertDatabaseCount("raw_files", 1)
+
+	importArchive(client, &user, "google-takeout", "takeout-001.zip", takeoutArchive(t))
+	assertImported(t, latestImport(t, client), models.ImportDone, 0, 8, 3)
+}
+
+func TestAnArchiveOfAnotherKindFailsTheImport(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+
+	importArchive(client, &user, "strava", "takeout-001.zip", takeoutArchive(t)).AssertRedirect("/imports")
+
+	imp := latestImport(t, client)
+	if imp.Status != models.ImportFailed || imp.Error == nil || !strings.Contains(*imp.Error, "activities.csv") {
+		t.Fatalf("import = %s, %v", imp.Status, imp.Error)
+	}
+	client.AssertDatabaseEmpty("raw_records")
+	client.Disk("local").AssertMissing(imp.Path)
+}
+
+func TestAnImportNeedsAKindAndAZipArchive(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+
+	importArchive(client, &user, "garmin", "notes.txt", []byte("not a zip")).AssertInvalid("kind", "archive")
+	client.ActingAs(&user).Post("/imports", url.Values{"kind": {"strava"}}).AssertInvalid("archive")
+	client.AssertDatabaseEmpty("imports")
+}
+
+func TestPeopleSeeOnlyTheirOwnImports(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	me := client.Create(factories.User)
+	other := client.Create(factories.User)
+	for _, owner := range []models.User{me, other} {
+		imp := models.Import{UserID: owner.ID, Kind: "strava", Name: owner.Email + ".zip", Path: "imports/x.zip", Status: models.ImportDone}
+		if err := model.Create(client.Context(), &imp); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	client.ActingAs(&me).Get("/imports").AssertOK().AssertInertia("Imports").
+		AssertProp("imports.total", 1).
+		AssertProp("imports.data.0.name", me.Email+".zip")
+}
+
+func TestGuestsCantImport(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+
+	client.Get("/imports").AssertRedirect("/login")
+	client.Upload("/imports", url.Values{"kind": {"strava"}}, webtest.File{Field: "archive", Name: "a.zip", Content: zipOf(t)}).
+		AssertRedirect("/login")
+}
+
+func TestAnImportRemovedBeforeItRunsIsDropped(t *testing.T) {
+	client := tests.New(t)
+
+	client.Attempt(jobs.RunImport{ImportID: 404}).AssertDeleted()
+}
