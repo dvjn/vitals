@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { FileDrop } from '@/components/ui/file-drop';
 import { Segmented } from '@/components/ui/segmented';
-import { row, Table } from '@/components/ui/table';
+import { type Column, row, Table } from '@/components/ui/table';
 import { AppShell } from '@/layouts/AppShell';
 import type { Paged } from '@/types';
 
@@ -35,7 +35,15 @@ interface Props {
 }
 
 const only = ['imports'];
-const head = ['Archive', 'Uploaded', 'Status', 'Records', 'Skipped'];
+/** On phones every column but the archive hides, and what it held shows under the archive's name. */
+const wide = 'max-sm:hidden';
+const head: Column[] = [
+    'Archive',
+    { label: 'Uploaded', className: wide },
+    { label: 'Status', className: wide },
+    { label: 'Records', className: wide },
+    { label: 'Skipped', className: wide },
+];
 
 const kinds: { value: Kind; label: string }[] = [
     { value: 'strava', label: 'Strava' },
@@ -83,25 +91,37 @@ export default function Imports({ imports, q }: Props) {
                         {imports.data.map((i) => (
                             <Fragment key={i.id}>
                                 <tr className={row}>
-                                    <td className="max-w-56 py-2 pr-4">
-                                        <div className="truncate font-semibold">{i.name}</div>
+                                    <td className="max-w-56 py-2 pr-4 max-sm:w-full max-sm:max-w-0 max-sm:pr-0">
+                                        <div className="flex items-center gap-2">
+                                            <span className="min-w-0 flex-1 truncate font-semibold">{i.name}</span>
+                                            <span className={`${badge} ${statuses[i.status].look} sm:hidden`}>
+                                                {statuses[i.status].label}
+                                            </span>
+                                        </div>
                                         <div className="text-meta text-mute">
                                             {kinds.find((k) => k.value === i.kind)?.label ?? i.kind} ·{' '}
                                             {formatFileSize(i.size)}
                                         </div>
+                                        <div className="text-meta text-mute sm:hidden">
+                                            {uploaded.format(new Date(i.created_at))}
+                                            {i.skipped > 0 && ` · ${i.skipped.toLocaleString()} skipped`}
+                                        </div>
+                                        <div className="mt-1 tabular-nums sm:hidden">
+                                            <Counts imp={i} />
+                                        </div>
                                     </td>
-                                    <td className="pr-4 whitespace-nowrap text-mute">
+                                    <td className={`pr-4 whitespace-nowrap text-mute ${wide}`}>
                                         {uploaded.format(new Date(i.created_at))}
                                     </td>
-                                    <td className="pr-4">
+                                    <td className={`pr-4 ${wide}`}>
                                         <span className={`${badge} ${statuses[i.status].look}`}>
                                             {statuses[i.status].label}
                                         </span>
                                     </td>
-                                    <td className="pr-4 whitespace-nowrap tabular-nums">
+                                    <td className={`py-2 pr-4 tabular-nums ${wide}`}>
                                         <Counts imp={i} />
                                     </td>
-                                    <td className="pr-4 tabular-nums text-mute">{i.skipped}</td>
+                                    <td className={`pr-4 tabular-nums text-mute ${wide}`}>{i.skipped}</td>
                                 </tr>
                                 {i.error && (
                                     <tr className="border-b border-line">
@@ -130,9 +150,9 @@ function Counts({ imp }: { imp: Import }) {
     ].filter(([n]) => n) as [number, string][];
     if (!parts.length) return <span className="text-mute">—</span>;
     return (
-        <span className="flex gap-3">
+        <span className="flex flex-wrap gap-x-3">
             {parts.map(([n, label]) => (
-                <span key={label}>
+                <span key={label} className="whitespace-nowrap">
                     <span className="font-semibold">{n.toLocaleString()}</span>{' '}
                     <span className="text-mute">{label}</span>
                 </span>
