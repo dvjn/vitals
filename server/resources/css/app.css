@@ -1,0 +1,162 @@
+@import '@ui-sdk/core/layer.css';
+
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../storage';
+
+/* Athletic: a condensed display face in italic capitals for headings, labels
+   and numbers over a plain grotesk body; near-black and volt, tight corners,
+   slanted tabs and buttons. */
+@theme {
+    --font-sans: 'Barlow', system-ui, sans-serif;
+    --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --color-bg: var(--bg);
+    --color-card: var(--card);
+    --color-fg: var(--fg);
+    --color-mute: var(--mute);
+    --color-line: var(--line);
+    --color-line-strong: var(--line-strong);
+    --color-soft: var(--soft);
+    --color-accent: var(--accent);
+    --color-accent-soft: var(--accent-soft);
+    --color-accent-text: var(--accent-text);
+    --color-on-accent: var(--on-accent);
+    --color-danger: var(--danger);
+
+    /* One colour per kind of measurement, the same on every chart. */
+    --color-hr: var(--hr);
+    --color-sleep: var(--sleep);
+    --color-steps: var(--steps);
+    --color-run: var(--run);
+    --color-hrv: var(--hrv);
+
+    /* Sizes on the 4px grid, in rem so they follow the reader's font size. */
+    --spacing-row: 2.25rem; /* nav, menu and list rows */
+    --spacing-control: 2.5rem; /* buttons, inputs, tabs */
+    --spacing-bar: 3.5rem; /* the top bar and dialog headers */
+    --text-body: 0.9375rem;
+    --text-body--line-height: 1.375rem;
+    --text-meta: 0.8125rem;
+    --text-meta--line-height: 1.125rem;
+    --radius-control: 4px;
+    --radius-card: 6px;
+    --shadow-popup: 0 8px 24px rgb(0 0 0 / 0.25);
+    --shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.4);
+}
+
+:root {
+    --bg: #eceeea;
+    --card: #ffffff;
+    --fg: #0a0b0d;
+    --mute: #5d636b;
+    --line: #d9dcd6;
+    --line-strong: #c4c8c0; /* hover on a --line fill */
+    --soft: #e4e7e1;
+    --accent: #c6f000;
+    --accent-soft: #eef8c4;
+    /* Volt as text: --accent is unreadable on the light background. */
+    --accent-text: #4a6400;
+    --on-accent: #0a0b0d;
+    --danger: #d0102f;
+    --hr: #e8173d;
+    --sleep: #2f62e8;
+    --steps: #00a676;
+    --run: #0a0b0d;
+    --hrv: #8a3df0;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0a0b0d;
+        --card: #15171b;
+        --fg: #f5f6f7;
+        --mute: #8a909a;
+        --line: #262930;
+        --line-strong: #353943;
+        --soft: #22252b;
+        --accent: #d4ff3a;
+        --accent-soft: #2a3310;
+        --accent-text: #d4ff3a;
+        --on-accent: #0a0b0d;
+        --danger: #ff4d6a;
+        --hr: #ff3b5c;
+        --sleep: #5b8cff;
+        --steps: #20e3a2;
+        --run: #d4ff3a;
+        --hrv: #b26bff;
+    }
+}
+
+/* Headings, labels, tabs, buttons and numbers: condensed italic capitals. */
+@utility type-display {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    line-height: 1.05;
+}
+
+@utility type-label {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 0.875rem;
+    line-height: 1.125rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--mute);
+}
+
+/* A slanted box whose content stays upright: put the content in `unslant`. */
+@utility slant {
+    transform: skewX(-12deg);
+}
+
+@utility unslant {
+    transform: skewX(12deg);
+}
+
+/* A card's clipped bottom-right corner, for the one card that leads a page. */
+@utility cut-corner {
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%);
+}
+
+/* A popup inside its trigger's width, 8px in from each side. */
+@utility w-anchor-inset {
+    width: calc(var(--anchor-width) - 1rem);
+}
+
+html,
+body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+}
+
+/* On body, not html: rem stays 16px so Tailwind's spacing steps are whole 4px. */
+body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+}
+
+@layer base {
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+        color: inherit;
+    }
+}
+
+::selection {
+    background: color-mix(in oklab, var(--accent) 35%, transparent);
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 0.5);
+}
