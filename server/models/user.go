@@ -6,17 +6,22 @@ import (
 	"time"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 )
 
 type User struct {
+	model.Model
+
 	ID              int64      `json:"id"`
 	Name            string     `json:"name"`
 	Email           string     `json:"email"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
-	Password        string     `json:"-"`
-	RememberToken   *string    `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	// Password is nil for an account that signs in only through SSO.
+	Password      *string   `json:"-"`
+	RememberToken *string   `json:"-"`
+	IsAdmin       bool      `json:"is_admin"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 var _ auth.Authenticatable = User{}
@@ -26,7 +31,11 @@ func (u User) AuthIdentifier() string {
 }
 
 func (u User) AuthPassword() string {
-	return u.Password
+	if u.Password == nil {
+		return ""
+	}
+
+	return *u.Password
 }
 
 func (u User) AuthRememberToken() string {
@@ -39,4 +48,11 @@ func (u User) AuthRememberToken() string {
 
 func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)
+}
+
+// ManageInstance lets instance admins manage users and the instance's SSO.
+func ManageInstance() auth.Ability[User] {
+	return func(_ context.Context, user *User) error {
+		return auth.Allow(user.IsAdmin)
+	}
 }

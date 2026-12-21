@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"net/http"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -28,7 +30,13 @@ func Options() laravel.Options {
 			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// TRUSTED_PROXIES lists the addresses of a TLS proxy in front of the
+			// app, comma separated, so redirects keep https. The kernel is built
+			// before .env reaches the process environment, so read it here...
+			m.Proxies = config.ReadEnv(config.Root()).List("TRUSTED_PROXIES")
+
 			m.Web.Append(auth.Session[models.User]{})
+			m.Web.Append(web.MiddlewareFunc(rememberVisits))
 
 			m.Web.Append(inertia.Middleware{
 				Share:     share,
@@ -52,8 +60,24 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
+	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
-	}, nil
+	}
+	if user := models.CurrentUser(r); user != nil {
+		props["user"] = map[string]any{"id": user.ID, "name": user.Name, "email": user.Email, "admin": user.IsAdmin}
+	}
+	return props, nil
+}
+
+// rememberVisits records Inertia page visits as the session's previous URL,
+// which the session middleware skips as AJAX. Browsers may send no Referer,
+// and redirects back, including after a validation error, then fall back to
+// that URL; without this they return to the last full page load.
+func rememberVisits(r *web.Request, next web.Next) *web.Response {
+	res := next(r)
+	if r.Method == http.MethodGet && r.Header.Get("X-Inertia") != "" && !r.IsPrefetch() && (res.Status == 0 || res.Status == http.StatusOK) {
+		r.Session().SetPreviousURL(r.FullURL())
+	}
+	return res
 }
