@@ -3,14 +3,12 @@ package feature_test
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"strings"
 	"testing"
 
+	"github.com/muktihari/fit/profile/typedef"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -44,9 +42,15 @@ func zipOf(t *testing.T, entries ...entry) []byte {
 }
 
 func importArchive(client *laraveltest.Client, user *models.User, kind, name string, content []byte) *webtest.Response {
-	return client.ActingAs(user).Upload("/imports", url.Values{"kind": {kind}}, webtest.File{
-		Field: "archive", Name: name, Content: content,
-	})
+	return importFiles(client, user, kind, entry{name, string(content)})
+}
+
+func importFiles(client *laraveltest.Client, user *models.User, kind string, files ...entry) *webtest.Response {
+	uploads := make([]webtest.File, len(files))
+	for i, f := range files {
+		uploads[i] = webtest.File{Field: "files[]", Name: f.name, Content: []byte(f.content)}
+	}
+	return client.ActingAs(user).Upload("/imports", url.Values{"kind": {kind}}, uploads...)
 }
 
 func latestImport(t *testing.T, client *laraveltest.Client) models.Import {
@@ -80,16 +84,21 @@ func payloadOf(t *testing.T, client *laraveltest.Client, source, externalID stri
 	return payload
 }
 
-const fitBytes = "\x0e\x10fake-fit-bytes"
-
 func stravaArchive(t *testing.T) []byte {
+	return stravaArchiveWith(t, fitActivity(t, fitOptions{sport: typedef.SportRunning, heartRate: true}))
+}
+
+// stravaArchiveWith is a Strava archive of three activities: a run with the
+// FIT file, gzipped as Strava ships it, an evening run with a GPX file, and a
+// manual activity with no file.
+func stravaArchiveWith(t *testing.T, fit []byte) []byte {
 	return zipOf(t,
 		entry{"activities.csv", "\ufeffActivity ID,Activity Date,Activity Name,Distance,Filename,Distance\n" +
 			"123,\"Jan 2, 2024, 7:04:05\u202fAM\",Morning Run,10.2,activities/123.fit.gz,10200.0\n" +
 			"124,\"Jan 3, 2024, 6:00:00 PM\",Evening Run,5.0,activities/124.gpx,5000.0\n" +
 			"125,\"Jan 4, 2024, 8:00:00 AM\",Treadmill,3.0,,3000.0\n"},
-		entry{"activities/123.fit.gz", fitBytes},
-		entry{"activities/124.gpx", "<gpx></gpx>"},
+		entry{"activities/123.fit.gz", string(gzipped(t, fit))},
+		entry{"activities/124.gpx", gpxTrack},
 		entry{"profile.csv", "Athlete ID\n1\n"},
 	)
 }
@@ -97,12 +106,13 @@ func stravaArchive(t *testing.T) []byte {
 func TestAStravaArchiveImportsItsActivitiesAndFiles(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
+	fit := fitActivity(t, fitOptions{sport: typedef.SportRunning, heartRate: true})
 
-	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t)).AssertRedirect("/imports")
+	importArchive(client, &user, "strava", "export_1.zip", stravaArchiveWith(t, fit)).AssertRedirect("/imports")
 
 	imp := latestImport(t, client)
-	assertImported(t, imp, models.ImportDone, 3, 0, 0)
-	client.AssertDatabaseCount("raw_records", 3)
+	assertImported(t, imp, models.ImportDone, 5, 0, 0)
+	client.AssertDatabaseCount("raw_records", 5)
 	client.AssertDatabaseHas("raw_records", db.Values{"source": "strava", "kind": "activity", "external_id": "125"})
 	client.AssertDatabaseCount("raw_files", 2)
 
@@ -110,14 +120,14 @@ func TestAStravaArchiveImportsItsActivitiesAndFiles(t *testing.T) {
 	if run["Distance"] != "10.2" || run["Distance#2"] != "10200.0" || run["Activity Name"] != "Morning Run" {
 		t.Fatalf("payload = %v", run)
 	}
-	sum := sha256.Sum256([]byte(fitBytes))
-	fit := hex.EncodeToString(sum[:])
-	if file, _ := run["file"].(map[string]any); file["sha256"] != fit || file["name"] != "123.fit.gz" {
+	sum := sha(fit)
+	if file, _ := run["file"].(map[string]any); file["sha256"] != sum || file["name"] != "123.fit" || file["format"] != "fit" {
 		t.Fatalf("file = %v", run["file"])
 	}
-	client.AssertDatabaseHas("raw_files", db.Values{"user_id": user.ID, "sha256": fit, "media_type": "application/gzip"})
+	assertSummary(t, "archive fit", activityFileSummary(t, client, sum), map[string]any{"sport": "running", "has_heart_rate": true})
+	client.AssertDatabaseHas("raw_files", db.Values{"user_id": user.ID, "sha256": sum, "media_type": "application/vnd.ant.fit"})
 	client.Disk("local").
-		AssertContents(fmt.Sprintf("raw-files/%d/%s/%s", user.ID, fit[:2], fit), fitBytes).
+		AssertContents(fmt.Sprintf("raw-files/%d/%s/%s", user.ID, sum[:2], sum), string(fit)).
 		AssertMissing(imp.Path)
 	if _, ok := payloadOf(t, client, "strava", "125")["file"]; ok {
 		t.Fatal("a manual activity has no file")
@@ -139,8 +149,8 @@ func TestImportingTheSameArchiveAgainChangesNothing(t *testing.T) {
 	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t))
 	importArchive(client, &user, "strava", "export_1.zip", stravaArchive(t))
 
-	assertImported(t, latestImport(t, client), models.ImportDone, 0, 3, 0)
-	client.AssertDatabaseCount("raw_records", 3)
+	assertImported(t, latestImport(t, client), models.ImportDone, 0, 5, 0)
+	client.AssertDatabaseCount("raw_records", 5)
 	client.AssertDatabaseCount("raw_files", 2)
 }
 
@@ -188,26 +198,12 @@ func TestATakeoutImportStoresRowsAndSkipsWhatItCantRead(t *testing.T) {
 	assertImported(t, latestImport(t, client), models.ImportDone, 0, 8, 3)
 }
 
-func TestAnArchiveOfAnotherKindFailsTheImport(t *testing.T) {
+func TestAnImportNeedsAKindAndFiles(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 
-	importArchive(client, &user, "strava", "takeout-001.zip", takeoutArchive(t)).AssertRedirect("/imports")
-
-	imp := latestImport(t, client)
-	if imp.Status != models.ImportFailed || imp.Error == nil || !strings.Contains(*imp.Error, "activities.csv") {
-		t.Fatalf("import = %s, %v", imp.Status, imp.Error)
-	}
-	client.AssertDatabaseEmpty("raw_records")
-	client.Disk("local").AssertMissing(imp.Path)
-}
-
-func TestAnImportNeedsAKindAndAZipArchive(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk())
-	user := client.Create(factories.User)
-
-	importArchive(client, &user, "garmin", "notes.txt", []byte("not a zip")).AssertInvalid("kind", "archive")
-	client.ActingAs(&user).Post("/imports", url.Values{"kind": {"strava"}}).AssertInvalid("archive")
+	importArchive(client, &user, "garmin", "notes.txt", []byte("not a zip")).AssertInvalid("kind", "files.0")
+	client.ActingAs(&user).Post("/imports", url.Values{"kind": {"strava"}}).AssertInvalid("files")
 	client.AssertDatabaseEmpty("imports")
 }
 
@@ -216,7 +212,7 @@ func TestPeopleSeeOnlyTheirOwnImports(t *testing.T) {
 	me := client.Create(factories.User)
 	other := client.Create(factories.User)
 	for _, owner := range []models.User{me, other} {
-		imp := models.Import{UserID: owner.ID, Kind: "strava", Name: owner.Email + ".zip", Path: "imports/x.zip", Status: models.ImportDone}
+		imp := models.Import{UserID: owner.ID, Kind: "strava", Name: owner.Email + ".zip", Path: "imports/x", Status: models.ImportDone}
 		if err := model.Create(client.Context(), &imp); err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +227,7 @@ func TestGuestsCantImport(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 
 	client.Get("/imports").AssertRedirect("/login")
-	client.Upload("/imports", url.Values{"kind": {"strava"}}, webtest.File{Field: "archive", Name: "a.zip", Content: zipOf(t)}).
+	client.Upload("/imports", url.Values{"kind": {"strava"}}, webtest.File{Field: "files[]", Name: "a.zip", Content: zipOf(t)}).
 		AssertRedirect("/login")
 }
 

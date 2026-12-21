@@ -6,7 +6,7 @@ import (
 	"go.laravel.com/schema"
 )
 
-// An archive a person uploaded, and what reading it into the raw store did.
+// What a person uploaded from a source, and what reading it into the raw store did.
 func createImportsTable(ctx context.Context) error {
 	return schema.Create(ctx, "imports", func(table *schema.Blueprint) {
 		table.ID()
@@ -21,6 +21,7 @@ func createImportsTable(ctx context.Context) error {
 		table.Integer("deleted").Default(0)
 		table.Integer("unchanged").Default(0)
 		table.Integer("skipped").Default(0)
+		table.Integer("unreadable").Default(0)
 		table.Text("error").Nullable()
 		table.TimestampTZ("started_at").Nullable()
 		table.TimestampTZ("finished_at").Nullable()

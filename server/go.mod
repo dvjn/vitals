@@ -6,6 +6,7 @@ ignore ./node_modules
 
 require (
 	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/muktihari/fit v0.28.8
 	go.laravel.com v0.4.0
 	golang.org/x/oauth2 v0.38.0
 )

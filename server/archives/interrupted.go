@@ -17,10 +17,10 @@ import (
 const stallAfter = 30 * time.Minute
 
 // Interrupted is the reason an import that stopped partway fails with.
-const Interrupted = "Interrupted. Upload the archive again to read it."
+const Interrupted = "Interrupted. Upload it again to read it."
 
 // FailInterrupted fails the imports whose reading stopped partway, as when
-// the worker reading them was stopped, and deletes their archives. Reading an
+// the worker reading them was stopped, and deletes their uploads. Reading an
 // archive again is safe, since the raw store keeps only what changed.
 func FailInterrupted(ctx context.Context) error {
 	stalled, err := model.Query[models.Import]().
@@ -38,12 +38,8 @@ func FailInterrupted(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		if exists, err := storage.Exists(ctx, imp.Path); err != nil {
+		if err := storage.DeleteDirectory(ctx, imp.Path); err != nil {
 			return err
-		} else if exists {
-			if err := storage.Delete(ctx, imp.Path); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

@@ -16,7 +16,8 @@ const (
 
 // Import is an archive a person uploaded and what reading it into the raw
 // store did: how many records it created, updated, deleted or found
-// unchanged, and how many entries of the archive it skipped.
+// unchanged, how many entries it skipped, and how many activity files it
+// kept without being able to read them.
 type Import struct {
 	model.Model
 
@@ -32,6 +33,7 @@ type Import struct {
 	Deleted    int        `json:"deleted"`
 	Unchanged  int        `json:"unchanged"`
 	Skipped    int        `json:"skipped"`
+	Unreadable int        `json:"unreadable"`
 	Error      *string    `json:"error"`
 	StartedAt  *time.Time `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
