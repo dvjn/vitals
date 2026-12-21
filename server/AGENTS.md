@@ -56,12 +56,14 @@ Interactive components (popups, menus, listboxes, dialogs, keyboard navigation) 
 
 ## UI Conventions
 
-- Sizes: `h-row` (28px) for nav, menu and list rows; `h-control` (32px) for buttons, inputs and header strips; `h-bar` (48px) for top bars and dialog headers. Otherwise standard Tailwind steps; no bracketed pixel values.
+- Look: bold and sporty. Barlow for body text; Barlow Condensed in italic capitals (`type-display`) for headings, tabs, buttons and headline numbers, and in spaced capitals (`type-label`) for labels and table heads. Near-black and white surfaces with volt (`accent`) as the one loud colour.
+- Shapes: tight corners (`rounded-control` 4px on controls, `rounded-card` 6px on cards); tabs and the primary button are slanted (`slant`, with their content in `unslant`). Content sits on `card` surfaces (`card` in `components/ui/styles.ts`) over `bg`, separated by small gaps rather than borders.
+- Sizes: `h-row` (36px) for nav, menu and list rows; `h-control` (40px) for buttons, inputs and tabs; `h-bar` (56px) for the top bar and dialog headers. Otherwise standard Tailwind steps; no bracketed pixel values.
 - One 16px gutter (`px-4`). Layouts work at phone width with no horizontal page scroll.
-- Colours come from the tokens in `resources/css/app.css` (`bg`, `fg`, `mute`, `line`, `soft`, `accent`, `danger`), which switch with the system's light or dark mode.
-- Keyboard focus is a 2px accent ring from `components/ui/styles.ts`: outside a button (`buttonRing`), inside the edge of inputs, links and rows (`focusRing`). Hover is a background highlight (`hover:bg-soft`), never a border change.
-- Accent fill is for the primary button only. Danger is red text.
-- Icons are Lucide, size 14.
+- Colours come from the tokens in `resources/css/app.css` (`bg`, `card`, `fg`, `mute`, `line`, `soft`, `accent`, `accent-text`, `danger`, and per measurement `hr`, `sleep`, `steps`, `run`, `hrv`), which switch with the system's light or dark mode. Volt is unreadable as text on light surfaces: use `accent-text` for accent-coloured text.
+- Keyboard focus is a 2px accent ring from `components/ui/styles.ts`: outside a button (`buttonRing`), inside the edge of links and rows (`focusRing`); an input's edge turns accent. Hover is a background highlight (`hover:bg-soft`), never a border change.
+- Accent fill is for the primary button, the current tab and the one card that leads a page. Danger is red text.
+- Icons are Lucide, size 16.
 - Wording is terse. Buttons are Title Case verbs; labels and hints are sentence case. An error says what's wrong, then what to do, and shows at its field.
 - Pages outside the app, such as signing in, use `CentredShell`.
 - Forms use Inertia's `useForm`, with the submit button disabled while `processing`.
