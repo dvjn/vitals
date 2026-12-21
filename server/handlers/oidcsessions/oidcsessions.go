@@ -40,7 +40,8 @@ type claims struct {
 	EmailVerified *bool  `json:"email_verified"`
 }
 
-// Create starts signing in through the instance's provider.
+// Create starts signing in through the instance's provider, passing on a
+// login_hint.
 func Create(r *web.Request) *web.Response {
 	sso, err := configured(r)
 	if err != nil {
@@ -64,7 +65,12 @@ func Create(r *web.Request) *web.Response {
 	}
 	r.Session().Put(pendingLoginKey, login)
 
-	return web.Redirect(client.AuthCodeURL(login.State, oidc.Nonce(login.Nonce), oauth2.S256ChallengeOption(login.Verifier)))
+	options := []oauth2.AuthCodeOption{oidc.Nonce(login.Nonce), oauth2.S256ChallengeOption(login.Verifier)}
+	// The email from the sign-in page, so the provider can skip asking for it.
+	if hint := r.URL.Query().Get("login_hint"); hint != "" {
+		options = append(options, oauth2.SetAuthURLParam("login_hint", hint))
+	}
+	return web.Redirect(client.AuthCodeURL(login.State, options...))
 }
 
 // Store is the provider's callback: it checks the sign-in this session

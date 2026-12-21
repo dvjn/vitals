@@ -9,6 +9,9 @@ import (
 
 type Services struct {
 	OIDC OIDC
+	// PasswordSignIn is AUTH_PASSWORDS, nil when unset; the setting as it
+	// stands is actions.PasswordSignIn.
+	PasswordSignIn *bool
 }
 
 // OIDC is what the environment sets of the instance's SSO provider. A setting
@@ -33,6 +36,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			RedirectURI:   env.String("OIDC_REDIRECT_URI"),
 			AutoProvision: optionalBool(env, "OIDC_AUTO_PROVISION"),
 		},
+		PasswordSignIn: optionalBool(env, "AUTH_PASSWORDS"),
 	}
 }
 

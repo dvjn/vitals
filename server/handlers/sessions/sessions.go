@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"errors"
+	"net/http"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -11,11 +12,12 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/handlers/signinemails"
 	"app/models"
 )
 
-// Create shows the sign-in page, or on an instance without accounts the form
-// that makes the first.
+// Create shows the first step of signing in, the email, or on an instance
+// without accounts the form that makes the first.
 func Create(r *web.Request) *web.Response {
 	first, err := actions.FirstAccount(r)
 	if err != nil {
@@ -26,8 +28,12 @@ func Create(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	email, _ := r.Session().Value[string](signinemails.SessionKey)
+
 	return inertia.Render("SignIn", inertia.Props{
 		"setup": first,
+		"step":  "email",
+		"email": email,
 		"sso":   sso.Configured(),
 	})
 }
@@ -45,8 +51,16 @@ func (f *SignIn) Rules() validation.Rules {
 }
 
 // Store signs in with an email and password, allowing five wrong passwords a
-// minute for each address and client.
+// minute for each address and client. It refuses while password sign-in is
+// off.
 func Store(r *web.Request) *web.Response {
+	passwords, err := actions.LoadPasswordSignIn(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !passwords.On() {
+		return web.Abort(http.StatusForbidden)
+	}
 	form, err := r.Validate[SignIn]()
 	if err != nil {
 		return web.Fail(err)
@@ -77,6 +91,7 @@ func Store(r *web.Request) *web.Response {
 	if err := auth.Login(r, user, true); err != nil {
 		return web.Fail(err)
 	}
+	r.Session().Forget(signinemails.SessionKey)
 
 	return auth.RedirectIntended("/")
 }

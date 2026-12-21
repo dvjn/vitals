@@ -2,9 +2,11 @@ package feature_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"app/database/factories"
+	"app/models"
 	"app/tests"
 )
 
@@ -61,4 +63,64 @@ func TestTheSignInPageOffersSSOOnceConfigured(t *testing.T) {
 	client.Create(factories.User)
 
 	client.Get("/login").AssertProp("sso", true)
+}
+
+func TestTheEmailStepLeadsToThePasswordStep(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	client.Get("/login").AssertInertia("SignIn").AssertProp("step", "email").AssertProp("email", "")
+	client.Post("/login/email", url.Values{"email": {"not an email"}}).AssertInvalid("email")
+	client.Post("/login/email", url.Values{"email": {strings.ToUpper(user.Email)}}).AssertRedirect("/login/password")
+	client.Get("/login/password").AssertOK().AssertInertia("SignIn").
+		AssertProp("step", "password").AssertProp("email", user.Email)
+	client.Get("/login").AssertProp("email", user.Email)
+
+	client.Post("/login", url.Values{"email": {user.Email}, "password": {password}}).AssertRedirect("/")
+}
+
+func TestThePasswordStepNeedsAnEmailFirst(t *testing.T) {
+	client := tests.New(t)
+	client.Create(factories.User)
+
+	client.Get("/login/password").AssertRedirect("/login")
+}
+
+func TestAnUnknownEmailGetsThePasswordStep(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "true"))
+	client.Create(factories.User)
+
+	client.Post("/login/email", url.Values{"email": {"nobody@example.test"}}).AssertRedirect("/login/password")
+}
+
+func TestAnAccountWithoutAPasswordGoesToTheProvider(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "true"))
+	user := client.Create(factories.User.State(factories.SSOOnly))
+	client.Create(factories.UserIdentity, func(i *models.UserIdentity) { i.UserID = user.ID })
+
+	client.Post("/login/email", url.Values{"email": {user.Email}}).
+		AssertRedirect("/auth/oidc?" + url.Values{"login_hint": {user.Email}}.Encode())
+}
+
+func TestWithPasswordsOffEveryEmailGoesToTheProvider(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "true"), passwordsEnv("false"))
+	user := client.Create(factories.User)
+
+	for _, email := range []string{user.Email, "nobody@example.test"} {
+		client.Post("/login/email", url.Values{"email": {email}}).
+			AssertRedirect("/auth/oidc?" + url.Values{"login_hint": {email}}.Encode())
+	}
+	client.Get("/login/password").AssertRedirect("/login")
+}
+
+func TestTheProviderGetsTheEmailAsALoginHint(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "true"))
+
+	client.Get("/auth/oidc?login_hint=" + url.QueryEscape("sam@example.test")).
+		AssertRedirectContains(issuer + "/authorize").
+		AssertRedirectContains("login_hint=sam%40example.test")
 }

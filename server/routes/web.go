@@ -12,17 +12,23 @@ import (
 	"app/handlers/account"
 	"app/handlers/accountpasswords"
 	"app/handlers/accounts"
+	"app/handlers/adminpasswordsignin"
 	"app/handlers/adminsso"
 	"app/handlers/adminuserpasswords"
 	"app/handlers/adminusers"
 	"app/handlers/home"
 	"app/handlers/oidcsessions"
 	"app/handlers/sessions"
+	"app/handlers/signinemails"
+	"app/handlers/signinpasswords"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", sessions.Create).Name("login")
+		route.Post("/login/email", signinemails.Store).
+			Middleware(middleware.ThrottlePerMinute(30).WithBucket("sign-in-email"))
+		route.Get("/login/password", signinpasswords.Create)
 		route.Post("/login", sessions.Store)
 		route.Post("/accounts", accounts.Store).
 			Middleware(middleware.ThrottlePerMinute(5).WithBucket("first-account"))
@@ -49,6 +55,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/admin/sso", adminsso.Edit)
 		route.Put("/admin/sso", adminsso.Update)
 		route.Delete("/admin/sso", adminsso.Destroy)
+		route.Put("/admin/sso/passwords", adminpasswordsignin.Update)
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

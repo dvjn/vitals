@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/commands"
 	"app/database/migrations"
 	"app/database/schema"
@@ -64,6 +65,11 @@ func share(r *web.Request) (inertia.Props, error) {
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
 	}
+	passwords, err := actions.LoadPasswordSignIn(r)
+	if err != nil {
+		return nil, err
+	}
+	props["passwords"] = passwords.On()
 	if user := models.CurrentUser(r); user != nil {
 		props["user"] = map[string]any{"id": user.ID, "name": user.Name, "email": user.Email, "admin": user.IsAdmin}
 	}

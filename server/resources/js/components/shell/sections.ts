@@ -5,14 +5,15 @@
  */
 export interface Section {
     label: string;
-    links: { href: string; label: string }[];
+    /** `password` pages show only while passwords sign people in. */
+    links: { href: string; label: string; password?: boolean }[];
 }
 
 export const accountSection: Section = {
     label: 'Account',
     links: [
         { href: '/account', label: 'Profile' },
-        { href: '/account/password', label: 'Password' },
+        { href: '/account/password', label: 'Password', password: true },
     ],
 };
 

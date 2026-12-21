@@ -5,6 +5,7 @@ import { TopBar } from '@/components/shell/TopBar';
 import { Kbd } from '@/components/ui/button';
 import { focusRing } from '@/components/ui/styles';
 import { Toaster } from '@/components/ui/toast';
+import type { SharedProps } from '@/types';
 
 /**
  * The frame of every signed-in page: the top bar, the page's title and
@@ -25,7 +26,7 @@ export function AppShell({
     keys?: [string, string][];
     children: ReactNode;
 }) {
-    const page = usePage();
+    const page = usePage<SharedProps>();
     const path = page.url.split('?')[0];
     const title = section?.label ?? pageTitle;
 
@@ -47,16 +48,18 @@ export function AppShell({
                             aria-label={section.label}
                             className="flex flex-none gap-5 overflow-x-auto border-b border-line [scrollbar-width:none]"
                         >
-                            {section.links.map((l) => (
-                                <Link
-                                    key={l.href}
-                                    href={l.href}
-                                    aria-current={path === l.href ? 'page' : undefined}
-                                    className={`-mb-px flex h-row flex-none items-center border-b-3 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase ${focusRing} ${path === l.href ? 'border-fg text-fg dark:border-accent' : 'border-transparent text-mute hover:text-fg'}`}
-                                >
-                                    {l.label}
-                                </Link>
-                            ))}
+                            {section.links
+                                .filter((l) => !l.password || page.props.passwords)
+                                .map((l) => (
+                                    <Link
+                                        key={l.href}
+                                        href={l.href}
+                                        aria-current={path === l.href ? 'page' : undefined}
+                                        className={`-mb-px flex h-row flex-none items-center border-b-3 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase ${focusRing} ${path === l.href ? 'border-fg text-fg dark:border-accent' : 'border-transparent text-mute hover:text-fg'}`}
+                                    >
+                                        {l.label}
+                                    </Link>
+                                ))}
                         </nav>
                     )}
                     <div className="min-w-0 flex-1">{children}</div>
