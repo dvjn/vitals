@@ -1,4 +1,4 @@
-package adminpasswordsignin
+package adminsigninpasswords
 
 import (
 	"net/http"
@@ -14,8 +14,8 @@ type Setting struct {
 	On bool `json:"on"`
 }
 
-// Update turns password sign-in on or off. It goes off only while SSO is
-// configured, so someone can still sign in.
+// Update turns password sign-in on or off. It goes off only while the
+// OIDC provider is configured, so someone can still sign in.
 func Update(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ManageInstance()); err != nil {
 		return web.Fail(err)
@@ -32,7 +32,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !form.On && !passwords.SSO {
-		return web.Invalid("on", "Set up SSO before turning passwords off.")
+		return web.Invalid("on", "Set up OIDC before turning passwords off.")
 	}
 	if err := actions.SavePasswordSignIn(r, form.On); err != nil {
 		return web.Fail(err)

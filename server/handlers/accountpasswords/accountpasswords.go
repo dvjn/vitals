@@ -5,7 +5,6 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
-	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -13,15 +12,6 @@ import (
 	"app/actions"
 	"app/models"
 )
-
-func Edit(r *web.Request) *web.Response {
-	if res := passwordsOff(r); res != nil {
-		return res
-	}
-	return inertia.Render("Account/Password", inertia.Props{
-		"hasPassword": models.CurrentUser(r).Password != nil,
-	})
-}
 
 type NewPassword struct {
 	CurrentPassword string `json:"current_password"`
@@ -32,7 +22,7 @@ func (f *NewPassword) Rules(r *web.Request) (validation.Rules, error) {
 	rules := []validation.FieldRules{
 		rule.Field(&f.Password, rule.Required, rule.Min(8), hash.Password, rule.Confirmed),
 	}
-	// An account that signs in through SSO may set its first password
+	// An account that signs in through OIDC may set its first password
 	// without one to confirm.
 	if models.CurrentUser(r).Password != nil {
 		rules = append(rules, rule.Field(&f.CurrentPassword, rule.Required, auth.CurrentPassword))
