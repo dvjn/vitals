@@ -21,7 +21,7 @@ func runningImport(t *testing.T, client *laraveltest.Client, path string, lastMo
 	t.Helper()
 
 	user := client.Create(factories.User)
-	if err := storage.Put(client.Context(), path, []byte("zip")); err != nil {
+	if err := storage.Put(client.Context(), path+"/0/a.zip", []byte("zip")); err != nil {
 		t.Fatal(err)
 	}
 	moved := date.Now(client.Context()).Add(-lastMoved)
@@ -34,8 +34,8 @@ func runningImport(t *testing.T, client *laraveltest.Client, path string, lastMo
 
 func TestAnImportThatStoppedMovingFailsAsInterrupted(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
-	stalled := runningImport(t, client, "imports/stalled.zip", time.Hour)
-	moving := runningImport(t, client, "imports/moving.zip", time.Minute)
+	stalled := runningImport(t, client, "imports/stalled", time.Hour)
+	moving := runningImport(t, client, "imports/moving", time.Minute)
 
 	if err := archives.FailInterrupted(client.Context()); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestAnImportThatStoppedMovingFailsAsInterrupted(t *testing.T) {
 	client.AssertDatabaseHas("imports", db.Values{"id": stalled.ID, "status": models.ImportFailed, "error": archives.Interrupted})
 	client.AssertDatabaseHas("imports", db.Values{"id": moving.ID, "status": models.ImportRunning})
 	for path, kept := range map[string]bool{stalled.Path: false, moving.Path: true} {
-		exists, err := storage.Exists(client.Context(), path)
+		exists, err := storage.DirectoryExists(client.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestAnImportThatStoppedMovingFailsAsInterrupted(t *testing.T) {
 
 func TestARetryOfAFinishedImportIsDropped(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
-	imp := runningImport(t, client, "imports/a.zip", time.Hour)
+	imp := runningImport(t, client, "imports/a", time.Hour)
 	if err := archives.FailInterrupted(client.Context()); err != nil {
 		t.Fatal(err)
 	}

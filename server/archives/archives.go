@@ -1,13 +1,20 @@
-// Package archives reads the archives people export from their sources into
-// the raw store: a Strava account archive, or a Google Takeout of Google
-// Health and Fit.
+// Package archives reads what people export from their sources into the raw
+// store: a Strava account archive or activity files, or a Google Takeout of
+// Google Health and Fit.
 package archives
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -28,7 +35,7 @@ const (
 // Kinds lists every kind of archive an import may be.
 var Kinds = []string{Strava, Takeout}
 
-var readers = map[string]func(context.Context, *zip.Reader, *sink) error{
+var readers = map[string]func(context.Context, []entry, *sink) error{
 	Strava:  readStrava,
 	Takeout: readTakeout,
 }
@@ -37,10 +44,10 @@ var readers = map[string]func(context.Context, *zip.Reader, *sink) error{
 // counts move after each batch.
 const batchSize = 500
 
-// Run reads an import's archive into the raw store and records how it went.
-// A problem with the archive fails the import, with the reason on it; the
-// error Run returns is one of recording that. The archive is deleted once
-// read, since the raw store and its files keep what it held.
+// Run reads an import's uploads into the raw store and records how it went.
+// A problem with them fails the import, with the reason on it; the error Run
+// returns is one of recording that. The uploads are deleted once read, since
+// the raw store and its files keep what they held.
 func Run(ctx context.Context, imp *models.Import) error {
 	if err := model.Update(ctx, imp, db.Values{"status": models.ImportRunning, "started_at": date.Now(ctx)}); err != nil {
 		return err
@@ -63,7 +70,7 @@ func Run(ctx context.Context, imp *models.Import) error {
 	if err := model.Update(ctx, imp, values); err != nil {
 		return err
 	}
-	return storage.Delete(ctx, imp.Path)
+	return storage.DeleteDirectory(ctx, imp.Path)
 }
 
 func read(ctx context.Context, imp *models.Import, s *sink) error {
@@ -71,24 +78,92 @@ func read(ctx context.Context, imp *models.Import, s *sink) error {
 	if !ok {
 		return fmt.Errorf("Unknown kind of archive %q.", imp.Kind)
 	}
-	path, err := storage.Path(ctx, imp.Path)
+	root, err := storage.Path(ctx, imp.Path)
 	if err != nil {
 		return err
 	}
-	file, err := os.Open(path)
+	entries, closeAll, err := uploadEntries(root)
+	defer closeAll()
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
+	return reader(ctx, entries, s)
+}
+
+// entry is one file an import holds: an uploaded file, or a file inside an
+// uploaded zip, named by its path there.
+type entry struct {
+	Name string
+	Dir  bool
+	open func() (io.ReadCloser, error)
+}
+
+func (e entry) Open() (io.ReadCloser, error) { return e.open() }
+
+var zipMagic = []byte("PK\x03\x04")
+
+// uploadEntries lists the files of an import's uploads, which sit under root
+// one to a directory, in upload order: each zip's entries, and each other
+// file as itself.
+func uploadEntries(root string) ([]entry, func(), error) {
+	var uploads []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			uploads = append(uploads, p)
+		}
 		return err
+	})
+	var opened []io.Closer
+	closeAll := func() {
+		for _, c := range opened {
+			c.Close()
+		}
 	}
-	archive, err := zip.NewReader(file, info.Size())
 	if err != nil {
-		return fmt.Errorf("The file isn't a readable zip archive: %w", err)
+		return nil, closeAll, err
 	}
-	return reader(ctx, archive, s)
+	slices.SortFunc(uploads, func(a, b string) int {
+		return uploadIndex(root, a) - uploadIndex(root, b)
+	})
+
+	var entries []entry
+	for _, p := range uploads {
+		file, err := os.Open(p)
+		if err != nil {
+			return nil, closeAll, err
+		}
+		opened = append(opened, file)
+		head := make([]byte, len(zipMagic))
+		n, _ := io.ReadFull(file, head)
+		if n == len(zipMagic) && bytes.Equal(head, zipMagic) {
+			info, err := file.Stat()
+			if err != nil {
+				return nil, closeAll, err
+			}
+			archive, err := zip.NewReader(file, info.Size())
+			if err != nil {
+				return nil, closeAll, fmt.Errorf("%s isn't a readable zip archive: %w", filepath.Base(p), err)
+			}
+			for _, f := range archive.File {
+				entries = append(entries, entry{Name: f.Name, Dir: f.FileInfo().IsDir(), open: func() (io.ReadCloser, error) { return f.Open() }})
+			}
+			continue
+		}
+		if filepath.Ext(p) == ".zip" {
+			return nil, closeAll, fmt.Errorf("%s isn't a readable zip archive.", filepath.Base(p))
+		}
+		entries = append(entries, entry{Name: filepath.Base(p), open: func() (io.ReadCloser, error) { return os.Open(p) }})
+	}
+	return entries, closeAll, nil
+}
+
+// uploadIndex is the position of an upload, from the numbered directory it
+// sits in.
+func uploadIndex(root, p string) int {
+	rel, _ := filepath.Rel(root, p)
+	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	n, _ := strconv.Atoi(first)
+	return n
 }
 
 // sink takes an archive's records in batches into the raw store, under the
@@ -98,6 +173,10 @@ type sink struct {
 	batch   []actions.RawInput
 	result  actions.RawResult
 	skipped int
+	// unreadable counts the activity files kept without a summary.
+	unreadable int
+	// files are the activity files this import recorded, by hash.
+	files map[string]bool
 }
 
 func (s *sink) add(ctx context.Context, record actions.RawInput) error {
@@ -130,10 +209,11 @@ func (s *sink) flush(ctx context.Context) error {
 
 func (s *sink) counts() db.Values {
 	return db.Values{
-		"created":   s.result.Created,
-		"updated":   s.result.Updated,
-		"deleted":   s.result.Deleted,
-		"unchanged": s.result.Unchanged,
-		"skipped":   s.skipped,
+		"created":    s.result.Created,
+		"updated":    s.result.Updated,
+		"deleted":    s.result.Deleted,
+		"unchanged":  s.result.Unchanged,
+		"skipped":    s.skipped,
+		"unreadable": s.unreadable,
 	}
 }

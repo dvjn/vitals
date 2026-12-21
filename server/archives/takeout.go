@@ -1,7 +1,6 @@
 package archives
 
 import (
-	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
@@ -31,15 +30,15 @@ import (
 // fields (fields named like time, date, start or end), numbered when several
 // records share them, or of the whole record when it has none; the same
 // archive read twice gives the same IDs.
-func readTakeout(ctx context.Context, archive *zip.Reader, s *sink) error {
-	for _, entry := range archive.File {
-		if entry.FileInfo().IsDir() {
+func readTakeout(ctx context.Context, entries []entry, s *sink) error {
+	for _, entry := range entries {
+		if entry.Dir {
 			continue
 		}
 		kind := takeoutKind(entry.Name)
 		var err error
 		switch lower := strings.ToLower(entry.Name); {
-		case activityFile(lower):
+		case activityFormat(lower) != "":
 			err = takeoutFile(ctx, s, entry, kind)
 		case strings.HasSuffix(lower, ".csv"):
 			err = takeoutRows(ctx, s, entry, kind)
@@ -87,7 +86,7 @@ func takeoutKind(name string) string {
 	return kind
 }
 
-func takeoutFile(ctx context.Context, s *sink, entry *zip.File, kind string) error {
+func takeoutFile(ctx context.Context, s *sink, entry entry, kind string) error {
 	ref, err := s.storeFile(ctx, entry)
 	if err != nil {
 		return err
@@ -103,7 +102,7 @@ func takeoutFile(ctx context.Context, s *sink, entry *zip.File, kind string) err
 	return s.add(ctx, actions.RawInput{Kind: kind, ExternalID: id, Payload: payload})
 }
 
-func takeoutRows(ctx context.Context, s *sink, entry *zip.File, kind string) error {
+func takeoutRows(ctx context.Context, s *sink, entry entry, kind string) error {
 	contents, err := entry.Open()
 	if err != nil {
 		return err
@@ -142,7 +141,7 @@ func takeoutRows(ctx context.Context, s *sink, entry *zip.File, kind string) err
 // jsonLimit is the most of a JSON file read whole, when it isn't an array.
 const jsonLimit = 64 << 20
 
-func takeoutJSON(ctx context.Context, s *sink, entry *zip.File, kind string) error {
+func takeoutJSON(ctx context.Context, s *sink, entry entry, kind string) error {
 	contents, err := entry.Open()
 	if err != nil {
 		return err

@@ -25,6 +25,7 @@ interface Import {
     deleted: number;
     unchanged: number;
     skipped: number;
+    unreadable: number;
     error: string | null;
     created_at: string;
 }
@@ -38,7 +39,7 @@ const only = ['imports'];
 /** On phones every column but the archive hides, and what it held shows under the archive's name. */
 const wide = 'max-sm:hidden';
 const head: Column[] = [
-    'Archive',
+    'Upload',
     { label: 'Uploaded', className: wide },
     { label: 'Status', className: wide },
     { label: 'Records', className: wide },
@@ -51,10 +52,18 @@ const kinds: { value: Kind; label: string }[] = [
 ];
 
 const hints: Record<Kind, string> = {
-    strava: 'The zip from Strava’s “Download your account”, with activities.csv and the original activity files.',
+    strava: 'The zip from Strava’s “Download your account”, or activities’ original files (FIT, GPX or TCX) from “Export Original”, alone or zipped.',
     'google-takeout':
-        'A zip from Google Takeout of Google Health, Fitbit or Fit. Each part of a split Takeout is its own import.',
+        'The zip from Google Takeout of Google Health, Fitbit or Fit; every part of a split Takeout together.',
 };
+
+const accepts: Record<Kind, string[]> = {
+    strava: ['.zip', 'application/zip', '.fit', '.gpx', '.tcx', '.gz'],
+    'google-takeout': ['.zip', 'application/zip'],
+};
+
+/** The most files one upload takes; more go in a zip. */
+const maxFiles = 20;
 
 const badge = 'inline-flex h-5 items-center rounded-sm px-1.5 font-display text-xs font-bold tracking-wider uppercase';
 
@@ -79,10 +88,7 @@ export default function Imports({ imports, q }: Props) {
     return (
         <AppShell title="Imports" keys={[searchKey]}>
             <PageBody>
-                <PageSection
-                    title="New Import"
-                    lead="An archive a source exported. Reading it again only adds what changed."
-                >
+                <PageSection title="New Import" lead="What a source exported. Reading it again only adds what changed.">
                     <NewImport />
                 </PageSection>
                 <PageSection>
@@ -105,6 +111,7 @@ export default function Imports({ imports, q }: Props) {
                                         <div className="text-meta text-mute sm:hidden">
                                             {uploaded.format(new Date(i.created_at))}
                                             {i.skipped > 0 && ` · ${i.skipped.toLocaleString()} skipped`}
+                                            {i.unreadable > 0 && ` · ${i.unreadable.toLocaleString()} unreadable`}
                                         </div>
                                         <div className="mt-1 tabular-nums sm:hidden">
                                             <Counts imp={i} />
@@ -121,7 +128,14 @@ export default function Imports({ imports, q }: Props) {
                                     <td className={`py-2 pr-4 tabular-nums ${wide}`}>
                                         <Counts imp={i} />
                                     </td>
-                                    <td className={`pr-4 tabular-nums text-mute ${wide}`}>{i.skipped}</td>
+                                    <td className={`pr-4 tabular-nums text-mute ${wide}`}>
+                                        {i.skipped}
+                                        {i.unreadable > 0 && (
+                                            <div className="text-meta whitespace-nowrap">
+                                                {i.unreadable.toLocaleString()} unreadable
+                                            </div>
+                                        )}
+                                    </td>
                                 </tr>
                                 {i.error && (
                                     <tr className="border-b border-line">
@@ -162,7 +176,8 @@ function Counts({ imp }: { imp: Import }) {
 }
 
 function NewImport() {
-    const form = useForm<{ kind: Kind; archive: File | null }>({ kind: 'strava', archive: null });
+    const form = useForm<{ kind: Kind; files: File[] }>({ kind: 'strava', files: [] });
+    const fileError = Object.entries(form.errors).find(([key]) => key === 'files' || key.startsWith('files.'))?.[1];
     return (
         <form
             className="flex flex-col gap-4 md:max-w-md"
@@ -172,19 +187,27 @@ function NewImport() {
             }}
         >
             <Field label="Source" hint={hints[form.data.kind]} error={form.errors.kind}>
-                <Segmented value={form.data.kind} options={kinds} onChange={(kind) => form.setData('kind', kind)} />
+                <Segmented
+                    value={form.data.kind}
+                    options={kinds}
+                    onChange={(kind) => form.setData({ kind, files: [] })}
+                />
             </Field>
-            <Field label="Archive" error={form.errors.archive}>
+            <Field label="Files" hint={`Up to ${maxFiles} at a time.`} error={fileError}>
                 <FileDrop
-                    file={form.data.archive}
-                    accept={['.zip', 'application/zip']}
-                    prompt="Drop the zip here."
+                    files={form.data.files}
+                    accept={accepts[form.data.kind]}
+                    prompt={
+                        form.data.kind === 'strava' ? 'Drop the zip or activity files here.' : 'Drop the zips here.'
+                    }
+                    multiple
+                    maxFiles={maxFiles}
                     disabled={form.processing}
-                    onChange={(archive) => form.setData('archive', archive)}
+                    onChange={(files) => form.setData('files', files)}
                 />
             </Field>
             <div className="flex items-center gap-3">
-                <Button type="submit" variant="primary" disabled={form.processing || !form.data.archive}>
+                <Button type="submit" variant="primary" disabled={form.processing || !form.data.files.length}>
                     Import
                 </Button>
                 {form.progress && (

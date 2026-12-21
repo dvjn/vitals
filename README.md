@@ -8,12 +8,12 @@ A personal health warehouse: one store for activity, heart rate, sleep and other
 
 ## Imports
 
-The Imports page takes the archives sources export, read in the background into the store:
+The Imports page takes what sources export, read in the background into the store:
 
-- Strava: the zip from Settings → My Account → Download your account. Each activity's row and its original FIT, GPX or TCX file.
-- Google Takeout: a zip of Google Health, Fitbit or Fit. Each CSV row, JSON record and activity file.
+- Strava: the zip from Settings → My Account → Download your account, or activities' original FIT, GPX or TCX files from Export Original, alone or zipped. Each activity's row, and each original file with a summary of the activity it recorded; a file found both alone and in the archive is kept once.
+- Google Takeout: the zips of Google Health, Fitbit or Fit. Each CSV row, JSON record and activity file.
 
-Importing an archive again adds only what changed.
+Importing again adds only what changed.
 
 ## Development
 
