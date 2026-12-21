@@ -4,6 +4,16 @@ air = "1.67.4"
 go = "1.27.5"
 node = "24.23.0"
 
+# Local SSO through the mock provider (mise run dev:sso).
+[env]
+OIDC_ISSUER = "http://localhost:8120/vitals"
+OIDC_REDIRECT_URI = "http://localhost:8000/auth/oidc/callback"
+OIDC_CLIENT_ID = "vitals"
+OIDC_CLIENT_SECRET = "vitals-local-only"
+OIDC_AUTO_PROVISION = "true"
+MOCK_SSO_HOST = "127.0.0.1"
+MOCK_SSO_PORT = "8120"
+
 [tasks.db]
 description = "Start local Postgres"
 run = "docker compose up -d --wait postgres"
@@ -13,6 +23,11 @@ description = "Run the server, queue worker and Vite"
 dir = "server"
 depends = ["db", "dev:prepare"]
 run = "mise run dev:server ::: dev:queue ::: dev:vite"
+
+[tasks."dev:sso"]
+description = "Run the development-only mock SSO provider"
+dir = "server"
+run = "exec go run ./dev/mocksso/cmd"
 
 [tasks."dev:prepare"]
 description = "Install frontend packages, make an app key if there's none, and migrate"
