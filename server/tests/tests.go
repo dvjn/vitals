@@ -12,6 +12,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
+			"APP_URL":              "http://localhost:8000",
 			"APP_DEBUG":            "true",
 			"BCRYPT_ROUNDS":        "4",
 			"BROADCAST_CONNECTION": "discard",
@@ -19,6 +20,11 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"FEATURE_STORE":        "memory",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
+			"OIDC_AUTO_PROVISION":  "",
+			"OIDC_CLIENT_ID":       "",
+			"OIDC_CLIENT_SECRET":   "",
+			"OIDC_ISSUER":          "",
+			"OIDC_REDIRECT_URI":    "",
 			"OTEL_SDK_DISABLED":    "true",
 			"QUEUE_CONNECTION":     "sync",
 			"SEARCH_ENGINE":        "database",
