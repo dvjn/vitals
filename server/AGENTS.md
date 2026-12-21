@@ -8,18 +8,21 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `routes/` — Route definitions (`web.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `models/` — Database models (and `CurrentUser`).
-- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
+- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`; `OIDC` holds what the environment sets of the instance's OIDC provider.
+- `actions/` — Domain operations shared by handlers: accounts and the instance-admin rule (`users.go`), the instance's OIDC settings (`instance_sso.go`).
 - `commands/` — Console commands and scheduled tasks.
 - `jobs/` — Queued jobs.
 - `events/` & `listeners/` — Application events and listeners.
 - `database/` — Migrations, seeders, and factories.
-- `resources/js/pages/` — Inertia React page components; `resources/js/layouts/` their frames, `resources/js/components/ui/` the shared controls.
+- `handlers/lists/` — Search and paging for lists that can grow without bound.
+- `resources/js/pages/` — Inertia React page components; `resources/js/layouts/` their frames (`AppShell`, `CentredShell`), `resources/js/components/shell/` the top bar and settings levels, `resources/js/components/ui/` the shared controls.
+- `dev/mocksso/` — A development-only OpenID Connect provider that signs in as any of a few test people: `mise run dev:sso`, at the `OIDC_*` settings in the root `mise.toml`.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
 
 ## Commands
 
 - Run every check: `mise run check` (from the repository root; one of them: `mise run check:<name>`)
-- Run the app in development: `mise run dev`
+- Run the app in development: `mise run dev`; the mock OIDC provider: `mise run dev:sso`
 - Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
 - Vet Go: `go vet ./...`
@@ -34,6 +37,13 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's authorization policy alongside the model (or in `policies/` if the project uses one), and group small sets of events or listeners together rather than splitting every type into its own file.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`Index`, `Show`, `Create`, `Store`, `Edit`, `Update`, `Destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler package rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Go. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
+- Accounts: with no users, `/login` makes the first account, which is an instance admin: through OIDC when it's configured (whatever auto-provisioning says), otherwise with a password. Instance admins (`users.is_admin`, `models.ManageInstance`) manage users and sign-in. The instance keeps at least one admin: admin changes and removals go through `actions.SetAdmin` and `actions.RemoveUser`, which refuse the last one; admins can't remove themselves. An account without a password signs in only through OIDC.
+- With passwords off, the sign-in page is one Sign In button to the provider. Otherwise signing in asks for the email first (`signinemails`), with "Sign In with OIDC" under it once OIDC is configured. The email goes to the provider, with the email as `login_hint`, when the account has no password and OIDC is configured; otherwise it asks for the password (`signinpasswords`). An unknown email gets the password step, so the answer doesn't tell whether an account exists.
+- Password sign-in (`actions.PasswordSignIn`, `AUTH_PASSWORDS`) goes off only while OIDC is configured; without a provider it stays on whatever the setting. While it's off, password sign-in and setting a password refuse, and the UI hides them (the shared `passwords` prop).
+- OIDC: an identity (`user_identities`, by issuer and subject) signs in to its account. A new identity with a verified email links to the account using that email, or, with auto-provisioning on ("Create an account on first sign-in"), gets a new account.
+- Sign-in settings are grouped by what they control. Admin → Sign-in (`adminsignin`) shows the methods (OIDC status, the password switch: `adminsigninpasswords`), the OIDC provider (`adminsigninprovider`, which refuses removal while password sign-in is set off), and new accounts (`adminsigninnewaccounts`, which needs a configured provider). Account → Sign-in (`accountsignin`) shows the password (`accountpasswords`) and the linked OIDC identities.
+- An instance setting resolves from the environment first, then the `instance_settings` table, then its default (`actions.LoadInstanceSSO`). Secrets in the table are encrypted. One the environment sets shows locked: a disabled control with "Set by `VARIABLE`" as its hint. A section the environment sets whole shows `ReadOnly` (`why="Set by the environment"`) and a disabled Save.
+- Behind a TLS proxy, set `TRUSTED_PROXIES` so redirects keep https.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
 ## Skills
@@ -64,6 +74,11 @@ Interactive components (popups, menus, listboxes, dialogs, keyboard navigation) 
 - Keyboard focus is a 2px accent ring from `components/ui/styles.ts`: outside a button (`buttonRing`), inside the edge of links and rows (`focusRing`); an input's edge turns accent. Hover is a background highlight (`hover:bg-soft`), never a border change.
 - Accent fill is for the primary button, the current tab and the one card that leads a page. Danger is red text.
 - Icons are Lucide, size 16.
+- The OpenID Connect sign-in is called "OIDC" in the UI; its button on the sign-in pages is just "Sign In".
 - Wording is terse. Buttons are Title Case verbs; labels and hints are sentence case. An error says what's wrong, then what to do, and shows at its field.
-- Pages outside the app, such as signing in, use `CentredShell`.
+- Every signed-in page is in `AppShell`. Its top bar (`components/shell/TopBar.tsx`) holds the app's mark, the places as slanted tabs (Home, Account, and Admin for instance admins; the current one filled accent), and the person's menu with Sign Out. Below `md` the tabs take their own row and share it equally; below `sm` they drop their icons. Under the bar comes the page's title in `type-display`, with its actions to the right. Pages before the app (sign-in, the first account) use `CentredShell`.
+- Settings are two levels, each a `Section` (`components/shell/sections.ts`) its pages pass as `section`: Account (the person) and Admin (the instance). The level is the page's title and its top-bar tab; its pages are underlined tabs under the title. A new settings page joins its level as a link in its `Section`.
+- A settings page is `PageBody` with `PageSection`s, each a card: forms `md:max-w-sm`, lists in `Table`. A table row's actions are a "…" `Menu` in its last cell; one that needs input or a confirmation opens inline under the row, with Cancel, and a refusal shows there.
+- A list that can grow without bound is never sent whole: its page gets one page of rows (`lists.PageSize`), narrowed by `?q=` (`lists.Search`, `lists.Matching`, `lists.Page`), and shows `ListSearch` and `Pager` (`components/ListTools.tsx`).
+- A value to take elsewhere, such as a redirect URI, is a `CopyValue`.
 - Forms use Inertia's `useForm`, with the submit button disabled while `processing`.
