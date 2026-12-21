@@ -33,5 +33,10 @@ func (j RunImport) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A retry of a job whose import has since finished or been failed as
+	// interrupted has nothing left to read.
+	if imp.Status == models.ImportDone || imp.Status == models.ImportFailed {
+		return queue.Delete()
+	}
 	return archives.Run(ctx, &imp)
 }
