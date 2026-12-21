@@ -17,8 +17,21 @@ interface Props {
 export default function SignIn({ setup, step, email, sso = false }: Props) {
     if (setup) {
         return (
-            <CentredShell title="Create First Account" lead="This account is the instance admin.">
-                <FirstAccount />
+            <CentredShell
+                title="Create First Account"
+                lead={
+                    sso
+                        ? 'The first person to sign in through SSO is the instance admin.'
+                        : 'This account is the instance admin.'
+                }
+            >
+                {sso ? (
+                    <a href="/auth/oidc" className={buttonClass('primary')}>
+                        Continue with SSO
+                    </a>
+                ) : (
+                    <FirstAccount />
+                )}
             </CentredShell>
         );
     }

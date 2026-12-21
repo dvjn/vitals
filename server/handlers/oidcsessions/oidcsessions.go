@@ -169,7 +169,7 @@ func withHTTPClient(ctx context.Context) context.Context {
 //
 // An identity seen before signs in to its account. A new one with a verified
 // email is linked to the account that uses the email, or, with
-// auto-provisioning on, to a new account.
+// auto-provisioning on or on an instance without accounts, to a new account.
 func findOrProvision(ctx context.Context, sso *actions.InstanceSSO, issuer, subject string, profile claims) (*models.User, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) (*models.User, error) {
 		user, err := model.Query[models.User]().
@@ -186,9 +186,13 @@ func findOrProvision(ctx context.Context, sso *actions.InstanceSSO, issuer, subj
 		if profile.EmailVerified == nil || !*profile.EmailVerified || email == "" {
 			return nil, nil
 		}
+		first, err := actions.FirstAccount(ctx)
+		if err != nil {
+			return nil, err
+		}
 		user, err = model.Query[models.User]().WhereEq("email", email).First(ctx)
 		switch {
-		case errors.Is(err, sql.ErrNoRows) && sso.AutoProvision:
+		case errors.Is(err, sql.ErrNoRows) && (sso.AutoProvision || first):
 			created, err := actions.CreateUser(ctx, cmp.Or(profile.Name, email), email, "", false)
 			if err != nil {
 				return nil, err

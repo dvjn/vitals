@@ -26,14 +26,22 @@ func (f *FirstAccount) Rules() validation.Rules {
 	)
 }
 
-// Store makes the first account, an instance admin, and signs it in. Later
-// accounts come from admins or SSO.
+// Store makes the first account, an instance admin, and signs it in. With SSO
+// configured the first account comes from SSO instead. Later accounts come
+// from admins or SSO.
 func Store(r *web.Request) *web.Response {
 	first, err := actions.FirstAccount(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if !first {
+		return web.Abort(http.StatusNotFound)
+	}
+	sso, err := actions.LoadInstanceSSO(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if sso.Configured() {
 		return web.Abort(http.StatusNotFound)
 	}
 

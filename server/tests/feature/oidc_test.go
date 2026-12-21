@@ -64,14 +64,25 @@ func TestTheFirstAccountMadeBySSOIsAnAdmin(t *testing.T) {
 	client.AssertDatabaseHas("users", db.Values{"email": "alex@example.test", "is_admin": true})
 }
 
+func TestAFreshInstanceWithSSOMakesTheFirstAccountThroughIt(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "false"))
+
+	client.Get("/login").AssertInertia("SignIn").AssertProp("setup", true).AssertProp("sso", true)
+	client.Post("/accounts", firstAccount("mallory@example.test")).AssertNotFound().AssertGuest()
+	client.Get(signInAtProvider(t, client, issuer, "alex")).AssertRedirect("/").AssertAuthenticated()
+	client.AssertDatabaseHas("users", db.Values{"email": "alex@example.test", "is_admin": true})
+}
+
 func TestUnknownPeopleAreRefusedWithoutAutoProvisioning(t *testing.T) {
 	issuer := startMockSSO(t)
 	client := tests.New(t, oidcEnv(issuer, "false"))
+	client.Create(factories.User)
 
 	callback := signInAtProvider(t, client, issuer, "alex")
 
 	client.Get(callback).AssertForbidden().AssertGuest()
-	client.AssertDatabaseEmpty("users")
+	client.AssertDatabaseMissing("users", db.Values{"email": "alex@example.test"})
 }
 
 func TestAnExistingAccountIsLinkedByItsVerifiedEmail(t *testing.T) {

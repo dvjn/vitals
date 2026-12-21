@@ -89,10 +89,11 @@ func TestWithPasswordsOffThePasswordPagesRefuse(t *testing.T) {
 	client.AssertDatabaseHas("users", db.Values{"email": "sam@example.test", "password": nil})
 }
 
-func TestTheFirstAccountIsMadeWithPasswordsOff(t *testing.T) {
+func TestTheFirstAccountComesFromSSOWithPasswordsOff(t *testing.T) {
 	issuer := startMockSSO(t)
-	client := tests.New(t, oidcEnv(issuer, "true"), passwordsEnv("false"))
+	client := tests.New(t, oidcEnv(issuer, "false"), passwordsEnv("false"))
 
-	client.Post("/accounts", firstAccount("first@example.test")).AssertRedirect("/")
-	client.AssertDatabaseHas("users", db.Values{"email": "first@example.test", "is_admin": true})
+	client.Post("/accounts", firstAccount("first@example.test")).AssertNotFound().AssertGuest()
+	client.Get(signInAtProvider(t, client, issuer, "alex")).AssertRedirect("/")
+	client.AssertDatabaseHas("users", db.Values{"email": "alex@example.test", "is_admin": true, "password": nil})
 }
