@@ -19,7 +19,7 @@ Importing an archive again adds only what changed.
 
 ```sh
 mise install
-mise run dev     # Postgres, server, queue worker, Vite
+mise run dev     # Postgres, server, queue worker, scheduler, Vite
 mise run dev:sso # the mock OIDC provider the default OIDC settings point at
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
 ```
