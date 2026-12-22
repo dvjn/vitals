@@ -103,3 +103,18 @@ func assertResult(t *testing.T, got, want actions.RawResult) {
 		t.Fatalf("result = %+v, want %+v", got, want)
 	}
 }
+
+func TestStoringRawRecordsComparesARecordWithItsEarlierAppearanceInTheBatch(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	result := storeRaw(t, client.Context(), user.ID,
+		raw("steps", "s-1", `{"count": 120}`),
+		raw("steps", "s-1", `{"count": 120}`),
+		raw("steps", "s-1", `{"count": 180}`),
+	)
+
+	assertResult(t, result, actions.RawResult{Created: 1, Unchanged: 1, Updated: 1})
+	client.AssertDatabaseHas("raw_records", db.Values{"external_id": "s-1", "revision": 2})
+	client.AssertDatabaseCount("raw_records", 2)
+}
