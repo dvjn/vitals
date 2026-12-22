@@ -15,6 +15,16 @@ The Imports page takes what sources export, read in the background into the stor
 
 Importing again adds only what changed.
 
+## Home
+
+Home is a glance at the latest of what the warehouse holds, in the reader's timezone:
+
+- The latest night's sleep: how long, when, its stages over the night and the time in each.
+- The latest day of steps, resting heart rate and heart rate variability, each with the two weeks up to it and the average of the week before.
+- The latest activity with its route, heart rate and speed, and the activities before it.
+
+It shows stored values and plain aggregates of them, such as sums and averages. It shows no scores and passes no judgement on a value.
+
 ## Development
 
 ```sh
