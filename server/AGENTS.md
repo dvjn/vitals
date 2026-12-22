@@ -8,13 +8,14 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `routes/` — Route definitions (`web.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `models/` — Database models (and `CurrentUser`).
-- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`; `OIDC` holds what the environment sets of the instance's OIDC provider.
+- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`; `OIDC` holds what the environment sets of the instance's OIDC provider, `GoogleHealth` the Google Health connection's OAuth client and endpoints.
 - `actions/` — Domain operations shared by handlers: accounts and the instance-admin rule (`users.go`), the instance's OIDC settings (`instance_sso.go`), the raw record store (`rawrecords.go`).
 - `archives/` — Readers of what people upload as imports (a Strava archive or activity files, a Google Takeout), and the summaries of activity files (`activities.go`), run by `jobs.RunImport`, and the tracks drawn from activity files (`tracks.go`).
 - `activities/` — The activities read model: a person's activities as their files' stored summaries have them, and each one's track, cached.
 - `warehouse/` — The raw store read for drawing and for MCP: the kinds a person holds (`kinds.go`), the latest sleep and days Home leads with (`highlights.go`), a daily kind's stored values (`dailies.go`), the kinds with their row counts and pages of a kind's records (`records.go`), and a kind's daily aggregates (`aggregates.go`).
 - `oauth/` — The OAuth 2.1 authorization server: scopes, redirect URI rules, codes and tokens (`tokens.go`), and the `Bearer` middleware that lets a request through with an access token holding a scope.
 - `mcpserver/` — The MCP server at `/mcp` and its read-only tools.
+- `connections/` — A person's links to providers whose APIs the server syncs from: the `Provider` interface, linking, tokens and their refresh, disconnecting, and a sync run (`connections.go`); each provider in its own package (`googlehealth/`), and the list of them (`providers/`).
 - `commands/` — Console commands and scheduled tasks.
 - `jobs/` — Queued jobs.
 - `events/` & `listeners/` — Application events and listeners.
@@ -22,12 +23,13 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 - `handlers/lists/` — Search and paging for lists that can grow without bound.
 - `resources/js/pages/` — Inertia React page components; `resources/js/layouts/` their frames (`AppShell`, `CentredShell`), `resources/js/components/shell/` the top bar and settings levels, `resources/js/components/ui/` the shared controls.
 - `dev/mocksso/` — A development-only OpenID Connect provider that signs in as any of a few test people: `mise run dev:sso`, at the `OIDC_*` settings in the root `mise.toml`.
+- `dev/mockgooglehealth/` — A development-only stand-in for Google's OAuth endpoints and the Google Health API, built from their documented requests and responses, with synthetic data: `mise run dev:google-health`, and the feature tests' provider.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
 
 ## Commands
 
 - Run every check: `mise run check` (from the repository root; one of them: `mise run check:<name>`)
-- Run the app in development: `mise run dev`; the mock OIDC provider: `mise run dev:sso`
+- Run the app in development: `mise run dev`; the mock OIDC provider: `mise run dev:sso`; the Google Health stand-in: `mise run dev:google-health`
 - Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
 - Vet Go: `go vet ./...`
@@ -88,6 +90,29 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 
   `created` counts records new to the store, `changed` records whose content differs from their latest revision (a new revision), `unchanged` records the same as their latest revision and deletions of records not held or already deleted, `deleted` tombstones written. An invalid batch stores nothing and gets a `422` naming each field, such as `{"message": "…", "errors": {"records.0.recorded_at": ["The recorded_at must be an RFC 3339 time."]}}`; a missing or expired token a `401`, a token without `health:write` a `403`.
 - Diagnostics: the Android app's debug build sends crash and diagnostic reports about itself to `POST /api/diagnostics` with a `health:write` token, 30 a minute per person, each a JSON object of at most 1 MiB whose `kind` is `crash`, `error` or `log`; its other fields (app and device versions, message, stack trace, breadcrumbs, logcat tail) are the app's own. They're kept as sent in `app_reports`, with the person and the OAuth client, and answered `201` with the report's `id`. Nothing shows them; read them from the database.
+- Connections: a person links their account at a provider whose API the server syncs from (`connections`, one per person and provider, its access and refresh tokens encrypted with the app key). A provider is offered only when the environment configures its OAuth client; while none is, Account → Connections (`accountconnections`) tells instance admins which variables to set and the redirect URI, `<APP_URL>/connections/<provider>/callback`. `GET /connections/{provider}/link?return_to=` sends a signed-out person through sign-in and back, then to the provider with state and PKCE (S256), remembering in the session where to return: `return_to` is `/account/connections` (the default) or the Android app's `dev.dvjn.vitals:/connections`, nothing else, which the app opens in a Custom Tab. The callback (`connectionlinks`) trades the code for tokens, asks the provider whose account it is, and returns with `?provider=<id>&result=` `connected`, `not_linked`, `denied` or `failed`; a state this session didn't start gets a `400`. Linking another account at the provider starts its sync over.
+- A connection is `connected`, `not_linked` (the provider hasn't set the account up for its API; each sync checks again) or `relink` (the provider refused the refresh token; it syncs again once connected again). `connections.Sync` runs one sync when no other run holds the connection (`sync_started_at`, taken over after 30 minutes), refreshes an access token within a minute of expiring or on a `401`, and records `last_sync_at` or `last_error`. A run reads history for ten minutes; `jobs.SyncConnection` queues the next while history remains. The scheduler (`jobs.QueueConnectionSyncs`, hourly) queues each connection not synced for three hours, except `relink` ones; Sync Now (`connectionsyncs`) queues one at once. Disconnecting revokes the refresh token at the provider, as far as it can, and deletes the connection; its records stay.
+- Google Health (`connections/googlehealth`, `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET`; `GOOGLE_HEALTH_AUTH_URL`, `_TOKEN_URL`, `_REVOKE_URL` and `_API_URL` point it elsewhere) asks for the `activity_and_fitness`, `health_metrics_and_measurements` and `sleep` read scopes, offline, with consent each time so Google sends a refresh token. Linking calls `users.getIdentity`; `400 ACCOUNT_NOT_LINKED` makes the connection `not_linked`. It lists each data type whose scope was granted (`dataTypes`) through `users.dataTypes.dataPoints.list`, filtered by time the way each kind of point takes it (an interval's start, a sample's physical time, a daily point's date, a sleep's end, an exercise's civil start), 10,000 points a page or 25 sessions. Every sync reads the last three days again, since the API can't list what changed; a data type's history is read once, window by window back from where the last run stopped (its cursor in `connections.cursors`), skipping ahead to the next older point after each window, until none is older. Each point is a raw record of the source `google_health`, its kind the data type in snake case (`heart_rate`, `daily_resting_heart_rate`, `sleep`), its ID the point's own when the API names it, else its time (an interval's start and end) and a hash of its data source, its time its start, sample time or date, and its payload the point as returned. Requests go one at a time, at least 400 ms apart (an unverified app gets 2.5 a second per person), and a `429`, `503` or `504` is retried up to five times with exponential backoff and jitter, at least as long as `Retry-After`. It polls; there's no webhook endpoint.
+- Connections API, for the Android app: `GET /api/connections` with a `health:read` token lists each provider the person can connect or has connected:
+
+  ```json
+  {
+    "connections": [
+      {
+        "provider": "google_health",
+        "name": "Google Health",
+        "connected": true,
+        "status": "connected",
+        "syncing": false,
+        "last_sync_at": "2026-03-01T08:00:00Z",
+        "last_error": null,
+        "link_url": "https://vitals.example/connections/google_health/link?return_to=dev.dvjn.vitals%3A%2Fconnections"
+      }
+    ]
+  }
+  ```
+
+  `status` is `null` while not connected, `syncing` is whether a sync runs now, and `link_url` connects the provider (or connects it again) in a Custom Tab, returning to `dev.dvjn.vitals:/connections?provider=<id>&result=<result>`. `POST /api/connections/{provider}/sync` with a `health:write` token queues a sync: a `202` with `{"queued": true}`, a `404` for a provider not connected, a `409` for one to connect again, each with a `message`.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
 ## Skills

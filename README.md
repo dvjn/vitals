@@ -15,6 +15,12 @@ The Imports page takes what sources export, read in the background into the stor
 
 Importing again adds only what changed.
 
+## Connections
+
+Account → Connections links a person's account at a service whose API the server syncs from, every few hours and on Sync Now. Linking starts on that page or in the Android app, which opens it in a Custom Tab and gets the result back. Disconnecting revokes the server's access at the service; the records already synced stay.
+
+- Google Health (the Google Health API): heart rate, HRV, SpO2, steps, distance, active minutes, exercises, sleep, the daily summaries, weight and the other body measurements. The first sync reads the whole history; later ones read the last three days again. The Google account must be signed in to the Google Health app. It's offered once `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` are set, for a Google Cloud OAuth client of type Web application, with the Google Health API enabled and `<APP_URL>/connections/google_health/callback` as its redirect URI.
+
 ## Home
 
 Home is a glance at the latest of what the warehouse holds, in the reader's timezone:
@@ -31,7 +37,10 @@ It shows stored values and plain aggregates of them, such as sums and averages. 
 mise install
 mise run dev     # Postgres, server, queue worker, scheduler, Vite
 mise run dev:sso # the mock OIDC provider the default OIDC settings point at
+mise run dev:google-health # a stand-in for Google Health with synthetic data, on 127.0.0.1:8121
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
 ```
 
 Postgres runs from `compose.yaml` on `127.0.0.1:54320`.
+
+To link Google Health against the stand-in, set `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` to any pair for both, and point the server at it: `GOOGLE_HEALTH_AUTH_URL=http://127.0.0.1:8121/o/oauth2/v2/auth`, `GOOGLE_HEALTH_TOKEN_URL=http://127.0.0.1:8121/token`, `GOOGLE_HEALTH_REVOKE_URL=http://127.0.0.1:8121/revoke`, `GOOGLE_HEALTH_API_URL=http://127.0.0.1:8121`. Its consent screen approves at once.
