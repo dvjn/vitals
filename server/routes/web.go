@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/account"
+	"app/handlers/accountconnections"
 	"app/handlers/accountpasswords"
 	"app/handlers/accounts"
 	"app/handlers/accountsignin"
@@ -21,6 +22,8 @@ import (
 	"app/handlers/adminuserpasswords"
 	"app/handlers/adminusers"
 	"app/handlers/connectedapps"
+	"app/handlers/connectionlinks"
+	"app/handlers/connectionsyncs"
 	"app/handlers/home"
 	"app/handlers/imports"
 	"app/handlers/oauthauthorizations"
@@ -60,6 +63,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/account/sign-in/password", accountpasswords.Update)
 		route.Get("/account/apps", connectedapps.Index)
 		route.Delete("/account/apps/{app}", connectedapps.Destroy)
+		route.Get("/account/connections", accountconnections.Index)
+		route.Delete("/account/connections/{provider}", accountconnections.Destroy)
+		route.Post("/account/connections/{provider}/sync", connectionsyncs.Store)
+		route.Get("/connections/{provider}/link", connectionlinks.Create).
+			Middleware(middleware.ThrottlePerMinute(15).WithBucket("connection-link"))
+		route.Get("/connections/{provider}/callback", connectionlinks.Store).
+			Middleware(middleware.ThrottlePerMinute(15).WithBucket("connection-callback"))
 		route.Get("/oauth/authorize", oauthauthorizations.Create)
 		route.Post("/oauth/authorize", oauthauthorizations.Store)
 		route.Redirect("/admin", "/admin/users")

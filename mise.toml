@@ -29,6 +29,11 @@ description = "Run the development-only mock SSO provider"
 dir = "server"
 run = "exec go run ./dev/mocksso/cmd"
 
+[tasks."dev:google-health"]
+description = "Run the development-only stand-in for Google's OAuth and the Google Health API"
+dir = "server"
+run = "exec go run ./dev/mockgooglehealth/cmd"
+
 [tasks."dev:prepare"]
 description = "Install frontend packages, make an app key if there's none, and migrate"
 dir = "server"
