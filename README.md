@@ -5,6 +5,7 @@ A personal health warehouse: one store for activity, heart rate, sleep and other
 ## Layout
 
 - `server/`: the warehouse, a Laravel Go app on PostgreSQL with an Inertia and React frontend.
+- `android/`: the Android app, which sends the phone's Health Connect records to the server and links its connections. Building and installing it: `android/README.md`.
 
 ## Imports
 
@@ -39,6 +40,7 @@ mise run dev     # Postgres, server, queue worker, scheduler, Vite
 mise run dev:sso # the mock OIDC provider the default OIDC settings point at
 mise run dev:google-health # a stand-in for Google Health with synthetic data, on 127.0.0.1:8121
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
+mise run android:check # the Android app's lint, unit tests and debug APK
 ```
 
 Postgres runs from `compose.yaml` on `127.0.0.1:54320`.
