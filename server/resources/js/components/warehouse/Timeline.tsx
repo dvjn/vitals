@@ -21,13 +21,13 @@ const SLICE = 300;
 const HOURS = 3600;
 
 /** Fills for the stages sources give sleep, by the words in their names. */
-const stageFill: [RegExp, string][] = [
+export const stageFill: [RegExp, string][] = [
     [/awake|wake|out.of.bed|restless/i, 'bg-stage-awake'],
     [/rem/i, 'bg-stage-rem'],
     [/deep/i, 'bg-stage-deep'],
     [/light|asleep|sleep/i, 'bg-stage-light'],
 ];
-const stageOrder = ['bg-stage-awake', 'bg-stage-rem', 'bg-stage-light', 'bg-stage-deep'];
+export const stageOrder = ['bg-stage-awake', 'bg-stage-rem', 'bg-stage-light', 'bg-stage-deep'];
 
 const activityFill: [RegExp, string][] = [
     [/run|jog/i, 'bg-run'],

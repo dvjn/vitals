@@ -1,64 +1,60 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { Activity, Import, LogOut, Server, User, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Database, LogOut, Server, Upload, User, type LucideIcon } from 'lucide-react';
 import { Brand } from '@/components/Brand';
-import { Menu } from '@/components/ui/menu';
+import { buttonClass } from '@/components/ui/button';
+import { Menu, type MenuAction } from '@/components/ui/menu';
 import { buttonRing } from '@/components/ui/styles';
 import type { SharedProps } from '@/types';
 
-interface Tab {
-    href: string;
-    label: string;
-    icon: LucideIcon;
-    current: boolean;
-}
-
 /**
- * The top of every signed-in page: the app's mark, its places as slanted tabs
- * (Home, Imports, Account, and Admin for instance admins), and the person's menu.
- * Below `md` the tabs take a row of their own under the mark, sharing it
- * equally; below `sm` they drop their icons.
+ * The top of every signed-in page: the app's mark, which is the way Home;
+ * Records as a plain link; Import, the one filled button; and the person's
+ * menu, which holds the settings levels and Sign Out. Below `sm` Records is
+ * only in the menu.
  */
 export function TopBar() {
     const page = usePage<SharedProps>();
-    const { name, user } = page.props;
     const path = page.url.split('?')[0];
-    const tabs: Tab[] = [
-        { href: '/', label: 'Home', icon: Activity, current: path === '/' },
-        { href: '/imports', label: 'Imports', icon: Import, current: path.startsWith('/imports') },
-        { href: '/account', label: 'Account', icon: User, current: path.startsWith('/account') },
-        ...(user?.admin ? [{ href: '/admin', label: 'Admin', icon: Server, current: path.startsWith('/admin') }] : []),
-    ];
+    const records = path.startsWith('/records') || path.startsWith('/days');
     return (
-        <header className="flex min-h-bar flex-wrap items-center gap-x-6 border-b-2 border-fg">
-            <Link href="/" className={`rounded-control ${buttonRing}`}>
-                <Brand name={name} />
+        <header className="flex h-bar items-center gap-2 border-b-2 border-fg sm:gap-3">
+            <Link href="/" aria-label={`${page.props.name}, home`} className={`mr-auto rounded-control ${buttonRing}`}>
+                <Brand name={page.props.name} />
             </Link>
-            <nav
-                aria-label="App"
-                className="order-3 flex w-full gap-1 px-1 pt-1 pb-3 md:order-none md:-mx-2 md:w-auto md:px-2 md:py-1"
-            >
-                {tabs.map((t) => (
-                    <Link
-                        key={t.href}
-                        href={t.href}
-                        aria-current={t.current ? 'page' : undefined}
-                        className={`slant flex h-control min-w-0 flex-1 items-center justify-center rounded-sm px-2 type-display text-base sm:flex-none sm:px-4 sm:text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
-                    >
-                        <span className="unslant inline-flex items-center gap-1.5">
-                            <t.icon size={16} aria-hidden="true" className="max-sm:hidden" />
-                            {t.label}
-                        </span>
-                    </Link>
-                ))}
+            <nav aria-label="App" className="flex items-center gap-2 sm:gap-3">
+                <Link
+                    href="/records"
+                    aria-current={records ? 'page' : undefined}
+                    className={`flex h-control items-center gap-1.5 rounded-control px-3 type-display text-lg hover:bg-soft hover:text-fg max-sm:hidden ${buttonRing} ${records ? 'text-fg' : 'text-mute'}`}
+                >
+                    <Database size={16} aria-hidden="true" />
+                    Records
+                </Link>
+                <Link
+                    href="/imports"
+                    aria-current={path.startsWith('/imports') ? 'page' : undefined}
+                    className={`${buttonClass('primary')} px-4 sm:px-5`}
+                >
+                    <span className="unslant inline-flex items-center gap-1.5">
+                        <Upload size={16} aria-hidden="true" />
+                        Import
+                    </span>
+                </Link>
             </nav>
-            <UserMenu />
+            <UserMenu path={path} />
         </header>
     );
 }
 
-function UserMenu() {
+function UserMenu({ path }: { path: string }) {
     const { user } = usePage<SharedProps>().props;
     if (!user) return null;
+    const place = (label: string, href: string, icon: LucideIcon, at = href): MenuAction => ({
+        label,
+        icon,
+        current: path.startsWith(at),
+        onSelect: () => router.visit(href),
+    });
     const initials = user.name
         .split(/\s+/)
         .filter(Boolean)
@@ -66,7 +62,7 @@ function UserMenu() {
         .map((w) => w[0])
         .join('');
     return (
-        <div className="ml-auto">
+        <div>
             <Menu
                 trigger={
                     <button
@@ -77,10 +73,16 @@ function UserMenu() {
                         <span className="grid size-8 place-items-center rounded-control bg-soft type-display text-base">
                             {initials || '?'}
                         </span>
-                        <span className="max-w-40 truncate font-semibold max-sm:hidden">{user.name}</span>
+                        <span className="max-w-40 truncate font-semibold max-md:hidden">{user.name}</span>
+                        <ChevronDown size={16} aria-hidden="true" className="text-mute" />
                     </button>
                 }
-                actions={[{ label: 'Sign Out', icon: LogOut, onSelect: () => router.post('/logout') }]}
+                actions={[
+                    place('Records', '/records', Database),
+                    place('Account', '/account', User),
+                    ...(user.admin ? [place('Admin', '/admin', Server)] : []),
+                    { label: 'Sign Out', icon: LogOut, separated: true, onSelect: () => router.post('/logout') },
+                ]}
             />
         </div>
     );

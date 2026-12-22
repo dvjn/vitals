@@ -1,7 +1,8 @@
 // Package warehouse reads the raw store for drawing: which kinds of record a
 // person holds and when, what a day and a month hold, and the stored rows
-// themselves. It reads what is stored and works out nothing from it; a
-// series too dense to draw is thinned, never summed or averaged.
+// themselves. It reads what is stored, with plain aggregates for the
+// highlights (a day's sum, an average of days), and no scores; a series too
+// dense to draw is thinned to stored samples.
 package warehouse
 
 import (

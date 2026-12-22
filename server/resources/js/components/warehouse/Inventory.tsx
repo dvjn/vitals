@@ -132,7 +132,7 @@ export function Coverage({
     onPick,
 }: {
     stock: Stock[] | undefined;
-    selected: string;
+    selected?: string;
     onPick: (date: string) => void;
 }) {
     const span = stock ? extent(stock) : null;
@@ -141,9 +141,6 @@ export function Coverage({
         <section className={`flex min-w-0 flex-col gap-3 ${card}`} aria-label="Warehouse">
             <div className="flex items-center justify-between gap-3">
                 <h2 className="type-display text-2xl">Warehouse</h2>
-                <a href="#kinds" className={`flex items-center gap-1 type-label hover:text-fg ${focusRing}`}>
-                    All kinds <ArrowRight size={14} />
-                </a>
             </div>
             {!stock ? (
                 <p className="text-mute" aria-busy="true">
@@ -169,7 +166,7 @@ export function Coverage({
                                         months={merged(of)}
                                         from={span[0]}
                                         to={span[1]}
-                                        marked={monthOf(selected)}
+                                        marked={selected ? monthOf(selected) : undefined}
                                         onPick={onPick}
                                         label={`${sourceLabel[source] ?? source}: rows recorded by month, ${monthLabel(span[0])} to ${monthLabel(span[1])}`}
                                         className="h-5 text-fg"
@@ -180,8 +177,7 @@ export function Coverage({
                         <Years from={span[0]} to={span[1]} onPick={onPick} />
                     </div>
                     <p className="mt-auto text-meta text-mute">
-                        A cell is a month, darker the more rows were recorded in it. The outlined month is the day in
-                        view.
+                        A cell is a month, darker the more rows were recorded in it. A month opens its first day.
                     </p>
                 </>
             )}
@@ -198,7 +194,7 @@ export function Inventory({
 }: {
     stock: Stock[] | undefined;
     imports: LastImport[];
-    selected: string;
+    selected?: string;
     onPick: (date: string) => void;
 }) {
     const [q, setQ] = useState('');
@@ -306,7 +302,7 @@ export function Inventory({
                                                 months={new Map(s.months)}
                                                 from={span[0]}
                                                 to={span[1]}
-                                                marked={monthOf(selected)}
+                                                marked={selected ? monthOf(selected) : undefined}
                                                 onPick={onPick}
                                                 label={`${s.kind}: rows recorded by month`}
                                                 className="h-3 text-fg"
