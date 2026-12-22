@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/muktihari/fit/profile/typedef"
 	"go.laravel.com/db"
@@ -154,35 +155,65 @@ func TestImportingTheSameArchiveAgainChangesNothing(t *testing.T) {
 	client.AssertDatabaseCount("raw_files", 2)
 }
 
+// takeoutArchive mirrors the layout of a Takeout of Google Fit and Google
+// Health, with made-up values.
 func takeoutArchive(t *testing.T) []byte {
+	const health = "Takeout/Google Health/"
 	return zipOf(t,
-		entry{"Takeout/Google Health/Health Fitness Data_GoogleData/heart_rate-2024-01-01.csv",
-			"timestamp,bpm,source\n2024-01-01T08:00:00Z,61,watch\n2024-01-01T08:00:00Z,62,phone\n2024-01-01T08:01:00Z,63,watch\n"},
-		entry{"Takeout/Fitbit/Global Export Data/heart_rate-2024-01-01.json",
-			`[{"dateTime":"01/01/24 08:00:00","value":{"bpm":60,"confidence":2}},{"dateTime":"01/01/24 08:00:05","value":{"bpm":61,"confidence":2}}]`},
-		entry{"Takeout/Fitbit/Global Export Data/heart_rate-2024-01-02.json",
-			`[{"dateTime":"01/02/24 08:00:00","value":{"bpm":58,"confidence":3}}]`},
-		entry{"Takeout/Fitbit/Global Export Data/profile.json", `{"name":"Runner","height":170}`},
-		entry{"Takeout/Fit/Activities/2024-01-05T07_00_00Z_Running.tcx", "<TrainingCenterDatabase/>"},
-		entry{"Takeout/Google Health/Health Fitness Data_GoogleData/heart_rate_readme.txt", "About these files."},
+		entry{"Takeout/Fit/All Data/raw_com.google.heart_rate.bpm_com.example.watch.json", `{
+			"Data Source": "raw:com.google.heart_rate.bpm:com.example.watch",
+			"Data Points": [
+				{"fitValue": [{"value": {"fpVal": 61}}], "originDataSourceId": "", "endTimeNanos": "1704096000000000000", "dataTypeName": "com.google.heart_rate.bpm", "startTimeNanos": "1704096000000000000", "modifiedTimeMillis": "1704096001000", "rawTimestampNanos": "0"},
+				{"fitValue": [{"value": {"fpVal": 64}}], "originDataSourceId": "", "endTimeNanos": "1704096060000000000", "dataTypeName": "com.google.heart_rate.bpm", "startTimeNanos": "1704096060000000000", "modifiedTimeMillis": "1704096061000", "rawTimestampNanos": "0"}
+			]}`},
+		entry{"Takeout/Fit/All Data/derived_com.google.heart_rate.bpm_com.google.android.gms_merge_heart_rate_bpm.json", `{
+			"Data Points": [
+				{"fitValue": [{"value": {"fpVal": 61}}], "originDataSourceId": "raw:com.google.heart_rate.bpm:com.example.watch", "endTimeNanos": "1704096000000000000", "dataTypeName": "com.google.heart_rate.bpm", "startTimeNanos": "1704096000000000000", "modifiedTimeMillis": "1704096001000", "rawTimestampNanos": "0"}
+			],
+			"Data Source": "derived:com.google.heart_rate.bpm:com.google.android.gms:merge_heart_rate_bpm"}`},
+		entry{"Takeout/Fit/All Sessions/2024-01-05T07_00_00+05_30_RUNNING.json",
+			`{"fitnessActivity": "running", "startTime": "2024-01-05T01:30:00.000Z", "endTime": "2024-01-05T02:00:00.000Z", "duration": "1800.000s", "segment": [], "aggregate": [{"metricName": "com.google.step_count.delta", "intValue": 4200}], "application": {"packageName": "com.example.runner"}}`},
+		entry{"Takeout/Fit/Daily activity metrics/2024-01-01.csv",
+			"Start time,End time,Move Minutes count,Step count\n00:00:00.000+05:30,00:15:00.000+05:30,,120\n00:15:00.000+05:30,00:30:00.000+05:30,3,\n"},
+		entry{"Takeout/Fit/Daily activity metrics/Daily activity metrics.csv", "Date,Move Minutes count,Step count\n2024-01-01,3,120\n"},
+		entry{"Takeout/Fit/Activities/2024-01-04T08_00_00Z_Running.tcx", tcxActivity},
+		entry{health + "Physical Activity_GoogleData/Heart Rate/heart_rate_2024-01-01.csv",
+			"timestamp,beats per minute,data source\n2024-01-01T08:00:00Z,61,watch\n2024-01-01T08:00:00Z,62,phone\n"},
+		entry{health + "Physical Activity_GoogleData/Heart Rate/heart_rate_2024-02-01.csv",
+			"timestamp,beats per minute,data source\n2024-01-01T08:00:00Z,61,watch\n2024-01-01T08:00:00Z,65,watch\n2024-02-01T08:00:00Z,63,watch\n"},
+		entry{health + "Physical Activity_GoogleData/Heart Rate/heart_rate_readme.txt", "About these files."},
+		entry{health + "Health Fitness Data_GoogleData/UserSleeps_2024-01-01.csv",
+			"sleep_id,sleep_type,minutes_asleep,sleep_start,sleep_end,sleep_last_updated\n4100000000000000001,stages,420,2024-01-01T17:00:00Z,2024-01-02T00:30:00Z,2024-01-02T01:00:00Z\n"},
+		entry{health + "Health Fitness Data_GoogleData/UserAppSettingData.csv", "value_time,setting_name,setting_value\n2024-01-01T00:00:00Z,units,metric\n"},
+		entry{health + "Device Events_GoogleData/ChargerEvents.json",
+			`[{"event": {"chargerState": {"isCharging": true, "percentage": 40}}, "timestamp": "2024-01-01T09:00:00.000Z"}]`},
+		entry{health + "SURVEYS_GoogleData/feedback/v1_answers.csv", "survey_name,timestamp\nthumbs,2024-01-01T00:00:00Z\n"},
+		entry{"Takeout/Fitbit/Global Export Data/heart_rate-2024-01-01.json", `[{"dateTime":"01/01/24 08:00:00","value":{"bpm":60,"confidence":2}}]`},
 		entry{"Takeout/Fitbit/Global Export Data/broken.json", `[{"dateTime":`},
 		entry{"Takeout/archive_browser.html", "<html></html>"},
 	)
 }
 
-func TestATakeoutImportStoresRowsAndSkipsWhatItCantRead(t *testing.T) {
+func TestATakeoutImportStoresItsRecordsAndSkipsTheRest(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 
 	importArchive(client, &user, "google-takeout", "takeout-001.zip", takeoutArchive(t)).AssertRedirect("/imports")
 
-	assertImported(t, latestImport(t, client), models.ImportDone, 8, 0, 3)
-	client.AssertDatabaseCount("raw_records", 8)
+	// The repeated heart-rate row is stored once and counted unchanged; the
+	// readme, the app setting, the survey, the broken JSON and the page are
+	// skipped.
+	assertImported(t, latestImport(t, client), models.ImportDone, 15, 1, 5)
 	for kind, n := range map[string]int{
-		"google_health/health_fitness_data_googledata/heart_rate": 3,
-		"fitbit/global_export_data/heart_rate":                    3,
-		"fitbit/global_export_data/profile":                       1,
-		"fit/activities/2024-01-05t07_00_00z_running":             1,
+		"fit.heart_rate.bpm":                   3,
+		"fit.session":                          1,
+		"fit.activity_metrics":                 2,
+		"fit.daily_activity_metrics":           1,
+		"activity_file":                        1,
+		"health.heart_rate":                    4,
+		"health.user_sleeps":                   1,
+		"health.device_events.charger_events":  1,
+		"fitbit/global_export_data/heart_rate": 1,
 	} {
 		count, err := db.Table("raw_records").WhereEq("source", "google-takeout").WhereEq("kind", kind).Count(client.Context())
 		if err != nil {
@@ -194,8 +225,53 @@ func TestATakeoutImportStoresRowsAndSkipsWhatItCantRead(t *testing.T) {
 	}
 	client.AssertDatabaseCount("raw_files", 1)
 
+	for kind, want := range map[string]string{
+		"fit.session":          "2024-01-05T01:30:00Z",
+		"fit.activity_metrics": "2023-12-31T18:30:00Z",
+		"health.user_sleeps":   "2024-01-01T17:00:00Z",
+	} {
+		at, err := db.SelectOne[time.Time](client.Context(),
+			"select min(recorded_at) from raw_records where kind = ?", kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := at.UTC().Format(time.RFC3339); got != want {
+			t.Errorf("%s recorded at %s, want %s", kind, got, want)
+		}
+	}
+	at, err := db.SelectOne[time.Time](client.Context(),
+		"select min(recorded_at) from raw_records where kind = 'fit.heart_rate.bpm'")
+	if err != nil || !at.Equal(time.Unix(1704096000, 0)) {
+		t.Errorf("heart-rate point recorded at %v (%v)", at, err)
+	}
+
+	point, err := db.SelectOne[string](client.Context(),
+		"select payload->>'dataSource' from raw_records where kind = 'fit.heart_rate.bpm' and payload->>'originDataSourceId' <> ''")
+	if err != nil || point != "derived:com.google.heart_rate.bpm:com.google.android.gms:merge_heart_rate_bpm" {
+		t.Errorf("point's data source = %q (%v)", point, err)
+	}
+
 	importArchive(client, &user, "google-takeout", "takeout-001.zip", takeoutArchive(t))
-	assertImported(t, latestImport(t, client), models.ImportDone, 0, 8, 3)
+	assertImported(t, latestImport(t, client), models.ImportDone, 0, 16, 5)
+	client.AssertDatabaseCount("raw_records", 15)
+}
+
+func TestARowOfATakeoutThatChangesIsANewRevision(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	sleeps := func(minutes, updated string) []byte {
+		return zipOf(t, entry{"Takeout/Google Health/Health Fitness Data_GoogleData/UserSleeps_2024-01-01.csv",
+			"sleep_id,minutes_asleep,sleep_start,sleep_last_updated\n4100000000000000001," + minutes + ",2024-01-01T17:00:00Z," + updated + "\n"})
+	}
+
+	importArchive(client, &user, "google-takeout", "takeout-001.zip", sleeps("420", "2024-01-02T01:00:00Z"))
+	importArchive(client, &user, "google-takeout", "takeout-002.zip", sleeps("435", "2024-01-03T01:00:00Z"))
+
+	if imp := latestImport(t, client); imp.Updated != 1 {
+		t.Fatalf("import updated %d records, want 1", imp.Updated)
+	}
+	client.AssertDatabaseHas("raw_records", db.Values{"kind": "health.user_sleeps", "revision": 2})
+	client.AssertDatabaseCount("raw_records", 2)
 }
 
 func TestAnImportNeedsAKindAndFiles(t *testing.T) {

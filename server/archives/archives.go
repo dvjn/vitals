@@ -42,7 +42,7 @@ var readers = map[string]func(context.Context, []entry, *sink) error{
 
 // batchSize is how many records go to the raw store at a time; the import's
 // counts move after each batch.
-const batchSize = 500
+const batchSize = 5000
 
 // Run reads an import's uploads into the raw store and records how it went.
 // A problem with them fails the import, with the reason on it; the error Run
@@ -188,6 +188,9 @@ func (s *sink) add(ctx context.Context, record actions.RawInput) error {
 }
 
 func (s *sink) skip() { s.skipped++ }
+
+// repeat counts a record an archive holds twice, stored once, as unchanged.
+func (s *sink) repeat() { s.result.Unchanged++ }
 
 // flush stores the batch and moves the import's counts, so its page shows
 // progress while a long archive is read.
