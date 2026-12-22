@@ -1,9 +1,16 @@
 import { Label, Num } from '@/components/activity/parts';
 import { card } from '@/components/ui/styles';
 import { clockIn, longDate, shortDate } from './time';
-import { stageFill, stageOrder } from './Timeline';
 import { type Highlight, type Highlights as Held, metricText, type Sleep } from './types';
 
+/** Fills for the stages sources give sleep, by the words in their names. */
+const stageFill: [RegExp, string][] = [
+    [/awake|wake|out.of.bed|restless/i, 'bg-stage-awake'],
+    [/rem/i, 'bg-stage-rem'],
+    [/deep/i, 'bg-stage-deep'],
+    [/light|asleep|sleep/i, 'bg-stage-light'],
+];
+const stageOrder = ['bg-stage-awake', 'bg-stage-rem', 'bg-stage-light', 'bg-stage-deep'];
 const stageNames = ['Awake', 'REM', 'Light', 'Deep'];
 
 /** A stage's row, top to bottom from awake to deep, or -1 for one no row stands for. */

@@ -1,14 +1,48 @@
 package feature_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 
+	"app/actions"
 	"app/database/factories"
 	"app/tests"
 )
+
+// rawRow is a record to put straight into the raw store.
+type rawRow struct {
+	kind    string
+	id      string
+	at      string
+	payload map[string]any
+	deleted bool
+}
+
+func storeRows(t *testing.T, client *laraveltest.Client, userID int64, rows ...rawRow) {
+	t.Helper()
+	for _, row := range rows {
+		at, err := time.Parse(time.RFC3339, row.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(row.payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := row.id
+		if id == "" {
+			id = row.kind + "@" + row.at
+		}
+		input := actions.RawInput{Kind: row.kind, ExternalID: id, RecordedAt: &at, Payload: payload, Deleted: row.deleted}
+		if _, err := actions.StoreRawRecords(client.Context(), userID, "google-takeout", []actions.RawInput{input}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func dailyRow(kind, date, field, value string) rawRow {
 	return rawRow{kind: kind, at: date + "T00:00:00Z", payload: map[string]any{field: value}}

@@ -23,9 +23,6 @@ func TestHomeWithoutRecordsIsEmpty(t *testing.T) {
 	client.ActingAs(&user).Get("/").AssertOK().AssertInertia("Home").
 		AssertProp("empty", true).AssertPropCount("recent", 0).
 		AssertProp("highlights.sleep", nil).AssertPropCount("highlights.metrics", 0)
-	client.ActingAs(&user).Get("/records").AssertOK().AssertInertia("Kinds").AssertPropCount("imports", 0).
-		AssertDeferred("inventory").LoadDeferredProps().AssertPropCount("inventory", 0)
-	client.ActingAs(&user).Get("/days").AssertOK().AssertInertia("Day").AssertPropCount("day.kinds", 0)
 }
 
 func TestHomeShowsActivitiesNewestFirstAsTheirFilesRecordedThem(t *testing.T) {
@@ -54,14 +51,6 @@ func TestHomeShowsActivitiesNewestFirstAsTheirFilesRecordedThem(t *testing.T) {
 		AssertPropCount("recent.1.heart_rate", 120).
 		AssertPropCount("recent.1.speed", 120).
 		AssertProp("empty", false)
-	client.ActingAs(&user).Get("/records").AssertOK().
-		AssertProp("imports.0.kind", "strava").
-		AssertProp("imports.0.status", "done").
-		LoadDeferredProps().
-		AssertProp("inventory.0.source", "strava").
-		AssertProp("inventory.0.kind", "activity_file").
-		AssertProp("inventory.0.records", 2).
-		AssertProp("inventory.0.revisions", 2)
 }
 
 func TestActivitiesTakeTheirNamesFromTheStravaArchive(t *testing.T) {
@@ -119,10 +108,6 @@ func TestHomeShowsEachActivitysLatestRevisionAndLeavesOutDeletedOnes(t *testing.
 		AssertProp("recent.0.name", "Track aaaa").
 		AssertProp("recent.0.distance_m", 2000).
 		AssertPropCount("recent.0.route", 0)
-	client.ActingAs(&user).Get("/records").LoadDeferredProps().
-		AssertProp("inventory.0.records", 1).
-		AssertProp("inventory.0.deleted", 1).
-		AssertProp("inventory.0.revisions", 4)
 }
 
 func TestPeopleSeeOnlyTheirOwnRecordsOnHome(t *testing.T) {
@@ -132,9 +117,8 @@ func TestPeopleSeeOnlyTheirOwnRecordsOnHome(t *testing.T) {
 	storeActivityFile(t, client, owner.ID, strings.Repeat("c", 64), 1000, false)
 
 	client.ActingAs(&other).Get("/").AssertOK().AssertProp("empty", true).AssertPropCount("recent", 0)
-	client.ActingAs(&other).Get("/days").AssertOK().AssertPropCount("day.kinds", 0).AssertPropCount("month.presence", 0)
-	client.ActingAs(&other).Get("/records").AssertOK().LoadDeferredProps().AssertPropCount("inventory", 0)
-	client.ActingAs(&other).Get("/records?source=strava&kind=activity_file").AssertOK().AssertPropCount("rows.data", 0)
+	client.ActingAs(&other).Get("/").AssertOK().
+		AssertProp("highlights.sleep", nil).AssertPropCount("highlights.metrics", 0)
 }
 
 func TestAnActivitysTrackIsDrawnOnceAndKept(t *testing.T) {
@@ -157,7 +141,7 @@ func TestAnActivitysTrackIsDrawnOnceAndKept(t *testing.T) {
 		AssertPropCount("recent.0.heart_rate", 120)
 }
 
-func TestActivitiesComeFromEverySourceAndShowOnTheirDay(t *testing.T) {
+func TestActivitiesComeFromEverySource(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	strava, fit := strings.Repeat("d", 64), strings.Repeat("e", 64)
@@ -165,21 +149,8 @@ func TestActivitiesComeFromEverySourceAndShowOnTheirDay(t *testing.T) {
 	storeActivityFileFrom(t, client, user.ID, "google-takeout",
 		"2024-03-01T06_00_00.000+00_00_PT30M_Trail_Running.tcx", fit, 2000, false)
 
-	// Both started 2024-03-01 06:00 UTC and ran half an hour.
-	client.ActingAs(&user).Get("/").AssertOK().AssertPropCount("recent", 2)
-	client.ActingAs(&user).Get("/days").AssertOK().
-		AssertProp("day.date", "2024-03-01").
-		AssertPropCount("day.activities", 2).
-		AssertProp("day.activities.0.name", "Track dddd").
-		AssertProp("day.activities.1.name", "Trail Running").
-		AssertPropCount("day.spans", 2).
-		AssertProp("day.spans.0.source", "google-takeout").
-		AssertProp("day.spans.0.kind", "activity_file").
-		AssertProp("day.spans.0.spans.0.start", 21600).
-		AssertProp("day.spans.0.spans.0.end", 23400).
-		AssertProp("day.spans.0.spans.0.label", "running")
-
-	client.ActingAs(&user).Get("/days?day=2024-03-02").AssertOK().
-		AssertPropCount("day.activities", 0).AssertPropCount("day.spans", 0).
-		AssertProp("day.earlier", "2024-03-01").AssertProp("day.later", nil)
+	client.ActingAs(&user).Get("/").AssertOK().
+		AssertPropCount("recent", 2).
+		AssertProp("recent.0.name", "Track dddd").
+		AssertProp("recent.1.name", "Trail Running")
 }
