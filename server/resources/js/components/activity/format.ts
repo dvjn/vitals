@@ -59,7 +59,6 @@ export function duration(seconds: number | null | undefined): string {
     return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
-const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
     day: 'numeric',
     month: 'short',
@@ -67,11 +66,6 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
     hour: '2-digit',
     minute: '2-digit',
 });
-
-/** "Sat, 13 Dec" in the reader's timezone. */
-export function day(iso: string): string {
-    return dayFormat.format(new Date(iso));
-}
 
 /** "13 Dec 2026, 07:35" in the reader's timezone. */
 export function dateTime(iso: string): string {

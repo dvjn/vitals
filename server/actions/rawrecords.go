@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"go.laravel.com/date"
@@ -46,6 +47,7 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 
 		var result RawResult
 		var rows []rawRow
+		months := map[monthKey]*monthCount{}
 		for _, record := range records {
 			payload, hash, err := canonicalize(record)
 			if err != nil {
@@ -66,14 +68,93 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 			}
 			revision := last.Revision + 1
 			latest[key] = revisionHash{Revision: revision, Hash: hash}
+			count := monthOf(months, record)
+			count.Rows++
+			switch {
+			case !exists:
+				count.Records++
+			case record.Deleted:
+				count.Deleted++
+			case last.Hash == deletedHash:
+				count.Deleted--
+			}
 			rows = append(rows, rawRow{
 				Kind: record.Kind, ExternalID: record.ExternalID, Revision: revision,
 				Deleted: record.Deleted, Payload: payload, ContentHash: hash, RecordedAt: record.RecordedAt,
 			})
 		}
 
-		return result, insertRevisions(ctx, userID, source, rows)
+		if err := insertRevisions(ctx, userID, source, rows); err != nil {
+			return RawResult{}, err
+		}
+		return result, countMonths(ctx, userID, source, months)
 	})
+}
+
+type monthKey struct {
+	Kind  string
+	Month int
+}
+
+type monthCount struct {
+	Kind    string `json:"kind"`
+	Month   int    `json:"month"`
+	Rows    int    `json:"rows"`
+	Records int    `json:"records"`
+	Deleted int    `json:"deleted"`
+}
+
+// undated is the month of a row without a time.
+const undated = -1
+
+// monthOf is the count of the record's kind in the month it was recorded in,
+// months counting from year 0 in UTC.
+func monthOf(months map[monthKey]*monthCount, record RawInput) *monthCount {
+	month := undated
+	if record.RecordedAt != nil {
+		at := record.RecordedAt.UTC()
+		month = at.Year()*12 + int(at.Month()) - 1
+	}
+	key := monthKey{record.Kind, month}
+	if months[key] == nil {
+		months[key] = &monthCount{Kind: record.Kind, Month: month}
+	}
+	return months[key]
+}
+
+// countMonths adds the batch's rows to the counts of rows by kind and month
+// (raw_record_months), which answer how much the store holds without reading
+// it.
+func countMonths(ctx context.Context, userID int64, source string, months map[monthKey]*monthCount) error {
+	if len(months) == 0 {
+		return nil
+	}
+	counts := make([]*monthCount, 0, len(months))
+	for _, count := range months {
+		counts = append(counts, count)
+	}
+	// In one order every time, so two batches at once can't deadlock.
+	sort.Slice(counts, func(i, j int) bool {
+		if counts[i].Kind != counts[j].Kind {
+			return counts[i].Kind < counts[j].Kind
+		}
+		return counts[i].Month < counts[j].Month
+	})
+	encoded, err := json.Marshal(counts)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		insert into raw_record_months (user_id, source, kind, month, rows, records, deleted)
+		select ?, ?, c.kind, c.month, c.rows, c.records, c.deleted
+		from jsonb_to_recordset(?::jsonb) as c(kind text, month int, rows int, records int, deleted int)
+		order by c.kind, c.month
+		on conflict (user_id, source, kind, month) do update set
+			rows = raw_record_months.rows + excluded.rows,
+			records = raw_record_months.records + excluded.records,
+			deleted = raw_record_months.deleted + excluded.deleted`,
+		userID, source, string(encoded))
+	return err
 }
 
 type rawKey struct{ Kind, ExternalID string }
@@ -180,7 +261,7 @@ func canonicalize(record RawInput) (json.RawMessage, string, error) {
 
 // RawKind is how many records of one kind a person holds from a source: the
 // records whose latest revision is current, those deleted, every revision
-// stored, and the latest time any current record was recorded at.
+// stored, and the latest time any of them was recorded at.
 type RawKind struct {
 	Source           string     `json:"source"`
 	Kind             string     `json:"kind"`
@@ -190,20 +271,18 @@ type RawKind struct {
 	LatestRecordedAt *time.Time `json:"latest_recorded_at"`
 }
 
-// RawKinds counts a person's raw records by source and kind.
+// RawKinds counts a person's raw records by source and kind, from the counts
+// kept as rows are stored.
 func RawKinds(ctx context.Context, userID int64) ([]RawKind, error) {
 	return db.Select[RawKind](ctx, `
-		select latest.source, latest.kind,
-			count(*) filter (where not latest.deleted) as records,
-			count(*) filter (where latest.deleted) as deleted,
-			sum(latest.revision) as revisions,
-			max(latest.recorded_at) filter (where not latest.deleted) as latest_recorded_at
-		from (
-			select distinct on (source, kind, external_id) source, kind, external_id, revision, deleted, recorded_at
-			from raw_records
-			where user_id = ?
-			order by source, kind, external_id, revision desc
-		) latest
-		group by latest.source, latest.kind
-		order by latest.source, latest.kind`, userID)
+		select m.source, m.kind,
+			sum(m.records) - sum(m.deleted) as records,
+			sum(m.deleted) as deleted,
+			sum(m.rows) as revisions,
+			(select max(r.recorded_at) from raw_records r
+				where r.user_id = ? and r.source = m.source and r.kind = m.kind) as latest_recorded_at
+		from raw_record_months m
+		where m.user_id = ?
+		group by m.source, m.kind
+		order by m.source, m.kind`, userID, userID)
 }

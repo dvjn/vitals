@@ -15,6 +15,17 @@ The Imports page takes what sources export, read in the background into the stor
 
 Importing again adds only what changed.
 
+## Home
+
+Home shows what the warehouse holds, as stored. It works out no figures of its own: no totals, averages, scores or trends.
+
+- A day, in the reader's timezone: a timeline of its heart rate, sleep and sleep stages, steps, distance, exercises, sessions and activity files on one time axis; the activities that started that day, each with its route and its heart rate and speed; the rows sources keep one of a day, such as resting heart rate and readiness, every field as stored; and every kind recorded that day with its rows by quarter hour.
+- The month around it: which days hold records, and each daily value a source stored.
+- The latest activities.
+- Every kind held, by source: its records, deleted records and revisions, its first and latest record, and the months it has rows in.
+
+Every kind opens its stored rows, a page at a time: each revision's payload as the source sent it.
+
 ## Development
 
 ```sh

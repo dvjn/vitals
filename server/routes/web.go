@@ -23,6 +23,7 @@ import (
 	"app/handlers/home"
 	"app/handlers/imports"
 	"app/handlers/oidcsessions"
+	"app/handlers/records"
 	"app/handlers/sessions"
 	"app/handlers/signinemails"
 	"app/handlers/signinpasswords"
@@ -47,6 +48,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/", home.Show).Name("home")
+		route.Get("/records", records.Index)
 		route.Get("/imports", imports.Index)
 		// An archive can run to gigabytes: no size limit, and time to store it.
 		route.Post("/imports", imports.Store).
