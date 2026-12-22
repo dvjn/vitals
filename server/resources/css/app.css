@@ -32,6 +32,12 @@
     --color-run: var(--run);
     --color-hrv: var(--hrv);
 
+    /* One colour per stage of sleep. */
+    --color-stage-awake: var(--stage-awake);
+    --color-stage-rem: var(--stage-rem);
+    --color-stage-light: var(--stage-light);
+    --color-stage-deep: var(--stage-deep);
+
     /* One colour per kind of activity. */
     --color-walk: var(--walk);
     --color-ride: var(--ride);
@@ -70,6 +76,10 @@
     --steps: #00a676;
     --run: #0a0b0d;
     --hrv: #8a3df0;
+    --stage-awake: #f08c00;
+    --stage-rem: #8a3df0;
+    --stage-light: #7fa6ff;
+    --stage-deep: #2440d8;
     --walk: #00a676;
     --ride: #2f62e8;
     --other: #8a3df0;
@@ -94,6 +104,10 @@
         --steps: #20e3a2;
         --run: #d4ff3a;
         --hrv: #b26bff;
+        --stage-awake: #ff9f1a;
+        --stage-rem: #9b6bff;
+        --stage-light: #7fa6ff;
+        --stage-deep: #3d5afe;
         --walk: #20e3a2;
         --ride: #5b8cff;
         --other: #b26bff;

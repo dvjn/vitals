@@ -1,6 +1,6 @@
 // Package activities reads a person's activities out of the raw store: one
-// per original activity file, as its latest revision says, named by the
-// Strava archive's list when that holds it.
+// per original activity file of any source, as its latest revision says,
+// named by the Strava archive's list when that holds it.
 package activities
 
 import (
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 
@@ -51,25 +52,44 @@ type summary struct {
 	HasGPS         bool     `json:"has_gps"`
 }
 
-// latest is the latest revision of each of a person's activity files that
-// isn't deleted and whose file could be read.
+// latest is the latest revision of each of a person's activity files from
+// the sources that isn't deleted and whose file could be read, newest first.
+// Its %s narrows the files by when they were recorded.
 const latest = `
 select external_id, payload from (
 	select distinct on (external_id) external_id, deleted, payload, recorded_at
 	from raw_records
-	where user_id = ? and source = 'strava' and kind = 'activity_file'
+	where user_id = ? and source in (?) and kind = 'activity_file'%s
 	order by external_id, revision desc
 ) latest
-where not deleted and recorded_at is not null and payload->'summary' is not null`
+where not deleted and recorded_at is not null and payload->'summary' is not null
+order by recorded_at desc limit ?`
 
 type row struct {
 	ExternalID string                   `json:"external_id"`
 	Payload    db.JSON[json.RawMessage] `json:"payload"`
 }
 
-// Recent is the person's latest activities, newest first.
-func Recent(ctx context.Context, userID int64, limit int) ([]Activity, error) {
-	rows, err := db.Select[row](ctx, latest+" order by recorded_at desc limit ?", userID, limit)
+// Recent is the person's latest activities from the sources, newest first.
+func Recent(ctx context.Context, userID int64, sources []string, limit int) ([]Activity, error) {
+	if len(sources) == 0 {
+		return []Activity{}, nil
+	}
+	rows, err := db.Select[row](ctx, fmt.Sprintf(latest, ""), userID, db.In(sources), limit)
+	if err != nil {
+		return nil, err
+	}
+	return named(ctx, userID, rows)
+}
+
+// Between is the person's activities from the sources that started in a span
+// of time, newest first, up to the limit.
+func Between(ctx context.Context, userID int64, sources []string, from, to time.Time, limit int) ([]Activity, error) {
+	if len(sources) == 0 {
+		return []Activity{}, nil
+	}
+	rows, err := db.Select[row](ctx, fmt.Sprintf(latest, " and recorded_at >= ? and recorded_at < ?"),
+		userID, db.In(sources), from, to, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -144,10 +164,18 @@ func named(ctx context.Context, userID int64, rows []row) ([]Activity, error) {
 	return out, nil
 }
 
+// timedName is a file named by when its activity started and how long it
+// took, then what it was, as Google Fit names its files.
+var timedName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T.*_PT[^_]+_(.+)$`)
+
 // nameOfFile is a name for an activity known only by its file's name:
-// without the extension, with underscores as spaces.
+// without the extension, with underscores as spaces, and without the times a
+// name starts with.
 func nameOfFile(name string) string {
 	name = strings.TrimSuffix(name, path.Ext(name))
+	if what := timedName.FindStringSubmatch(name); what != nil {
+		name = what[1]
+	}
 	name = strings.TrimSpace(strings.ReplaceAll(name, "_", " "))
 	if name == "" {
 		return "Activity"

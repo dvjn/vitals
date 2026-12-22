@@ -1,46 +1,85 @@
-import { Link } from '@inertiajs/react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
-import { RouteSketch, Trace } from '@/components/activity/charts';
-import { type Activity, dateTime, day, duration, kindFill, km, sportName } from '@/components/activity/format';
+import { Link, router } from '@inertiajs/react';
+import { ChevronDown } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RouteSketch } from '@/components/activity/charts';
+import { type Activity, dateTime, duration, kindFill, km, sportName } from '@/components/activity/format';
+import { facts, Num, Series, Stat } from '@/components/activity/parts';
+import { useKeys } from '@/components/keys';
 import { buttonClass } from '@/components/ui/button';
 import { card, focusRing } from '@/components/ui/styles';
-import { type Column, row, Table } from '@/components/ui/table';
+import { DailyRows, DayActivities, DayHeader, DayKinds } from '@/components/warehouse/DayParts';
+import { Coverage, Inventory, type LastImport } from '@/components/warehouse/Inventory';
+import { MonthLedger } from '@/components/warehouse/MonthLedger';
+import { Timeline } from '@/components/warehouse/Timeline';
+import { type Day, dayHref, type Month, readerTimezone, type Stock } from '@/components/warehouse/types';
 import { AppShell } from '@/layouts/AppShell';
 
-/** How many records of one kind the warehouse holds from a source. */
-interface RawKind {
-    source: string;
-    kind: string;
-    /** Records whose latest revision is current. */
-    records: number;
-    /** Records whose latest revision deleted them. */
-    deleted: number;
-    /** Every revision stored, current or not. */
-    revisions: number;
-    latest_recorded_at: string | null;
-}
-
-interface LastImport {
-    kind: string;
-    name: string;
-    status: string;
-    created_at: string;
-}
-
 interface Props {
-    kinds: RawKind[];
-    /** Each source's latest import. */
-    imports: LastImport[];
+    /** Whether the warehouse holds nothing. */
+    empty: boolean;
+    /** The timezone the day and month are read in. */
+    timezone: string;
+    /** The date of the latest record. */
+    latest: string;
+    day: Day;
+    month: Month;
     /** The latest activities, newest first, with their routes and series. */
     recent: Activity[];
+    /** Each source's latest import. */
+    imports: LastImport[];
+    /** Every kind held, with its counts; it arrives after the page. */
+    inventory?: Stock[];
 }
 
-const sourceLabel: Record<string, string> = { strava: 'Strava', 'google-takeout': 'Google Takeout' };
+const only = ['day', 'month', 'timezone', 'latest'];
+const keys: [string, string][] = [
+    ['←', 'earlier'],
+    ['→', 'later'],
+    ['L', 'latest'],
+];
 
-export default function Home({ kinds, imports, recent }: Props) {
-    const latest = recent[0];
-    if (!latest && kinds.length === 0) {
+export default function Home({ empty, timezone, latest, day, month, recent, imports, inventory }: Props) {
+    const [loading, setLoading] = useState(false);
+    const pick = useCallback((date: string) => {
+        router.get(
+            dayHref(date),
+            {},
+            {
+                only,
+                preserveState: true,
+                preserveScroll: true,
+                onStart: () => setLoading(true),
+                onFinish: () => setLoading(false),
+            },
+        );
+    }, []);
+
+    // Days are read in the reader's timezone, which a visit without one learns here.
+    const asked = useRef(false);
+    useEffect(() => {
+        if (asked.current || readerTimezone() === timezone) return;
+        asked.current = true;
+        const stated = new URLSearchParams(window.location.search).get('day');
+        router.get('/', stated ? { day: stated, tz: readerTimezone() } : { tz: readerTimezone() }, {
+            only,
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
+    }, [timezone]);
+
+    useKeys(
+        useMemo(
+            () => ({
+                ArrowLeft: () => day.earlier && pick(day.earlier),
+                ArrowRight: () => day.later && pick(day.later),
+                l: () => day.date !== latest && pick(latest),
+            }),
+            [day.earlier, day.later, day.date, latest, pick],
+        ),
+    );
+
+    if (empty) {
         return (
             <AppShell title="Home">
                 <div className="py-4">
@@ -58,222 +97,38 @@ export default function Home({ kinds, imports, recent }: Props) {
         );
     }
     return (
-        <AppShell title="Home">
-            <div className="grid min-w-0 grid-cols-1 gap-2 py-4 lg:grid-cols-3">
-                {latest && (
-                    <>
-                        <Latest activity={latest} className="lg:col-span-2" />
-                        <section className={`flex min-w-0 flex-col gap-5 ${card}`}>
-                            <Series activity={latest} />
-                        </section>
-                    </>
-                )}
-                <Warehouse kinds={kinds} imports={imports} className="lg:col-span-3" />
-                <Timeline activities={recent} className="lg:col-span-3" />
+        <AppShell title="Home" keys={keys}>
+            <div className="flex min-w-0 flex-col gap-2 py-4">
+                <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-3">
+                    <DayHeader day={day} timezone={timezone} latest={latest} onPick={pick} className="lg:col-span-2" />
+                    <Coverage stock={inventory} selected={day.date} onPick={pick} />
+                </div>
+                <div
+                    aria-busy={loading}
+                    className={`flex min-w-0 flex-col gap-2 transition-opacity motion-reduce:transition-none ${loading ? 'opacity-60' : ''}`}
+                >
+                    <MonthLedger month={month} selected={day.date} onPick={pick} />
+                    {day.kinds.length > 0 && <Timeline key={day.date} day={day} timezone={timezone} />}
+                    <DayActivities activities={day.activities} timezone={timezone} />
+                    <DailyRows rows={day.dailies} day={day.date} />
+                    <DayKinds kinds={day.kinds} day={day.date} />
+                </div>
+                <Recent activities={recent} onPick={pick} />
+                <Inventory stock={inventory} imports={imports} selected={day.date} onPick={pick} />
             </div>
         </AppShell>
     );
 }
 
-function Label({ children, className = '' }: { children: ReactNode; className?: string }) {
-    return <div className={`type-label ${className}`}>{children}</div>;
-}
+const dateOf = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
 
-/** A number in display type with its unit beside it. */
-function Num({ value, unit, className = '' }: { value: string; unit?: string; className?: string }) {
-    return (
-        <span className={`type-display whitespace-nowrap ${className}`}>
-            {value}
-            {unit && <span className="ml-1 font-display text-[0.45em] font-bold not-italic opacity-60">{unit}</span>}
-        </span>
-    );
-}
-
-/** The summary values a file holds, in the order the page shows them. */
-function facts(a: Activity): [string, string, string?][] {
-    const bpm = (v: number | null) => (v == null ? '–' : String(v));
-    return [
-        ['Moving', duration(a.timer_seconds)],
-        ['Elapsed', duration(a.elapsed_seconds)],
-        ['Avg HR', bpm(a.avg_heart_rate), a.avg_heart_rate == null ? undefined : 'bpm'],
-        ['Max HR', bpm(a.max_heart_rate), a.max_heart_rate == null ? undefined : 'bpm'],
-        ['Climb', a.ascent_m == null ? '–' : String(Math.round(a.ascent_m)), a.ascent_m == null ? undefined : 'm'],
-    ];
-}
-
-function Latest({ activity: a, className }: { activity: Activity; className: string }) {
-    return (
-        <section
-            className={`relative flex min-w-0 flex-col gap-4 cut-corner rounded-card bg-accent p-4 text-on-accent sm:p-5 ${className}`}
-        >
-            <div className="min-w-0 max-sm:pr-24">
-                <Label className="text-on-accent/70">
-                    Latest · {sportName(a)} · {dateTime(a.start_time)}
-                </Label>
-                <h2 className="mt-1 truncate type-display text-3xl sm:text-4xl">{a.name}</h2>
-            </div>
-            <div className="mt-auto flex min-w-0 items-end gap-4">
-                <div className="flex min-w-0 flex-1 flex-col gap-4">
-                    <Num value={km(a.distance_m)} unit="km" className="text-7xl leading-[0.9] sm:text-8xl" />
-                    <div className="grid grid-cols-3 gap-x-4 gap-y-3 border-t-2 border-on-accent pt-3 sm:grid-cols-5">
-                        {facts(a).map(([label, value, unit]) => (
-                            <div key={label} className="min-w-0">
-                                <Label className="text-on-accent/70">{label}</Label>
-                                <Num value={value} unit={unit} className="text-2xl" />
-                            </div>
-                        ))}
-                    </div>
-                </div>
-                <RouteSketch
-                    route={a.route}
-                    behind="var(--accent)"
-                    className="size-28 flex-none max-sm:absolute max-sm:top-3 max-sm:right-3 max-sm:size-20 sm:size-48 lg:size-56"
-                />
-            </div>
-        </section>
-    );
-}
-
-/** An activity's heart rate and speed over its time, as downsampled from its file. */
-function Series({ activity: a }: { activity: Activity }) {
-    const hr = a.heart_rate && a.heart_rate.length > 1 ? a.heart_rate : null;
-    const speed = a.speed && a.speed.length > 1 ? a.speed : null;
-    return (
-        <>
-            {hr ? (
-                <Chart
-                    label="Heart rate"
-                    unit="bpm"
-                    values={hr}
-                    show={(v) => String(Math.round(v))}
-                    className="text-hr"
-                />
-            ) : (
-                <Missing label="Heart rate" />
-            )}
-            {speed ? (
-                <Chart
-                    label="Speed"
-                    unit="km/h"
-                    values={speed}
-                    show={(v) => (v * 3.6).toFixed(1)}
-                    className="text-accent-text"
-                />
-            ) : (
-                <Missing label="Speed" />
-            )}
-            <div className="mt-auto flex flex-col gap-1">
-                <div className="flex justify-between type-label text-[0.6875rem]">
-                    <span>0:00</span>
-                    <span>{duration(a.elapsed_seconds ?? a.timer_seconds)}</span>
-                </div>
-                <p className="text-meta text-mute">
-                    Each point is the average of an equal slice of the activity’s time.
-                </p>
-            </div>
-        </>
-    );
-}
-
-function Chart({
-    label,
-    unit,
-    values,
-    show,
-    className,
-}: {
-    label: string;
-    unit: string;
-    values: number[];
-    show: (v: number) => string;
-    className: string;
-}) {
-    return (
-        <div className="flex flex-col gap-1.5">
-            <Label>{label}</Label>
-            <div className="flex gap-2">
-                <Trace values={values} className={`h-24 min-w-0 flex-1 ${className}`} />
-                <div className="flex w-16 flex-none flex-col justify-between text-right text-meta text-mute">
-                    <span>
-                        {show(Math.max(...values))} {unit}
-                    </span>
-                    <span>
-                        {show(Math.min(...values))} {unit}
-                    </span>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function Missing({ label }: { label: string }) {
-    return (
-        <div className="flex flex-col gap-1.5">
-            <Label>{label}</Label>
-            <p className="text-mute">Not in the file.</p>
-        </div>
-    );
-}
-
-const kindColumns: Column[] = [
-    'Kind',
-    'Records',
-    { label: 'Deleted', className: 'max-sm:hidden' },
-    { label: 'Revisions', className: 'max-sm:hidden' },
-    'Latest recorded',
-];
-
-/** What the warehouse holds, by source and kind, with each source's latest import. */
-function Warehouse({ kinds, imports, className }: { kinds: RawKind[]; imports: LastImport[]; className: string }) {
-    const sources = [...new Set([...kinds.map((k) => k.source), ...imports.map((i) => i.kind)])];
-    return (
-        <section className={`flex min-w-0 flex-col gap-5 ${card} ${className}`}>
-            <div className="flex items-center justify-between gap-3">
-                <h2 className="type-display text-2xl">Warehouse</h2>
-                <Link href="/imports" className={`flex items-center gap-1 type-label hover:text-fg ${focusRing}`}>
-                    Imports <ArrowRight size={14} />
-                </Link>
-            </div>
-            {sources.map((source) => {
-                const last = imports.find((i) => i.kind === source);
-                const of = kinds.filter((k) => k.source === source);
-                return (
-                    <div key={source} className="flex min-w-0 flex-col gap-2">
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                            <h3 className="type-display text-xl">{sourceLabel[source] ?? source}</h3>
-                            {last && (
-                                <span className="text-meta text-mute">
-                                    Last import {last.name} · {last.status} · {dateTime(last.created_at)}
-                                </span>
-                            )}
-                        </div>
-                        <Table head={kindColumns} empty={of.length ? undefined : 'No records.'}>
-                            {of.map((k) => (
-                                <tr key={k.kind} className={row}>
-                                    <td className="pr-4 font-mono text-meta">{k.kind}</td>
-                                    <td className="pr-4">{k.records.toLocaleString()}</td>
-                                    <td className="pr-4 max-sm:hidden">{k.deleted.toLocaleString()}</td>
-                                    <td className="pr-4 max-sm:hidden">{k.revisions.toLocaleString()}</td>
-                                    <td className="whitespace-nowrap">
-                                        {k.latest_recorded_at ? day(k.latest_recorded_at) : '–'}
-                                    </td>
-                                </tr>
-                            ))}
-                        </Table>
-                    </div>
-                );
-            })}
-        </section>
-    );
-}
-
-/** The latest activities; each opens to its route and series. */
-function Timeline({ activities, className }: { activities: Activity[]; className: string }) {
+/** The latest activities; each opens to its route and series, and to its day. */
+function Recent({ activities, onPick }: { activities: Activity[]; onPick: (date: string) => void }) {
     const [open, setOpen] = useState<string | null>(null);
+    if (activities.length === 0) return null;
     return (
-        <section className={`flex min-w-0 flex-col gap-2 ${card} ${className}`}>
+        <section className={`flex min-w-0 flex-col gap-2 ${card}`} aria-label="Recent activities">
             <h2 className="type-display text-2xl">Recent activities</h2>
-            {activities.length === 0 && <p className="text-mute">No activity files.</p>}
             <ul className="flex flex-col">
                 {activities.map((a) => {
                     const expanded = open === a.id;
@@ -283,7 +138,7 @@ function Timeline({ activities, className }: { activities: Activity[]; className
                                 type="button"
                                 aria-expanded={expanded}
                                 onClick={() => setOpen(expanded ? null : a.id)}
-                                className={`flex w-full min-w-0 items-center gap-3 rounded-control py-2.5 text-left hover:bg-soft ${focusRing}`}
+                                className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-control py-2.5 text-left hover:bg-soft ${focusRing}`}
                             >
                                 <span className="flex size-12 flex-none items-center justify-center rounded-control bg-soft">
                                     <RouteSketch
@@ -330,6 +185,16 @@ function Timeline({ activities, className }: { activities: Activity[]; className
                                                 </div>
                                             ))}
                                         </dl>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                onPick(dateOf.format(new Date(a.start_time)));
+                                                window.scrollTo({ top: 0 });
+                                            }}
+                                            className={`${buttonClass('secondary')} self-start`}
+                                        >
+                                            Open Day
+                                        </button>
                                     </div>
                                     <div className="flex min-w-0 flex-1 flex-col gap-5">
                                         <Series activity={a} />
@@ -341,24 +206,5 @@ function Timeline({ activities, className }: { activities: Activity[]; className
                 })}
             </ul>
         </section>
-    );
-}
-
-function Stat({
-    label,
-    value,
-    unit,
-    className = '',
-}: {
-    label: string;
-    value: string;
-    unit?: string;
-    className?: string;
-}) {
-    return (
-        <span className={`block w-20 flex-none text-right ${className}`}>
-            <span className="block type-label text-[0.6875rem]">{label}</span>
-            <Num value={value} unit={unit} className="text-xl" />
-        </span>
     );
 }
