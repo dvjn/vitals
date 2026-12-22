@@ -17,14 +17,19 @@ Importing again adds only what changed.
 
 ## Home
 
-Home shows what the warehouse holds, as stored. It works out no figures of its own: no totals, averages, scores or trends.
+Home is a glance at the latest of what the warehouse holds, in the reader's timezone:
 
-- A day, in the reader's timezone: a timeline of its heart rate, sleep and sleep stages, steps, distance, exercises, sessions and activity files on one time axis; the activities that started that day, each with its route and its heart rate and speed; the rows sources keep one of a day, such as resting heart rate and readiness, every field as stored; and every kind recorded that day with its rows by quarter hour.
-- The month around it: which days hold records, and each daily value a source stored.
-- The latest activities.
-- Every kind held, by source: its records, deleted records and revisions, its first and latest record, and the months it has rows in.
+- The latest night's sleep: how long, when, its stages over the night and the time in each.
+- The latest day of steps, resting heart rate and heart rate variability, each with the two weeks up to it and the average of the week before.
+- The latest activity with its route, heart rate and speed, and the activities before it.
 
-Every kind opens its stored rows, a page at a time: each revision's payload as the source sent it.
+It shows stored values and plain aggregates of them, such as sums and averages. It shows no scores and passes no judgement on a value.
+
+## Records
+
+Records lists every kind held, by source: its records, deleted records and revisions, its first and latest record, and the months it has rows in. Every kind opens its stored rows, a page at a time: each revision's payload as the source sent it.
+
+A month opens a day of it: a timeline of the day's heart rate, sleep and sleep stages, steps, distance, exercises, sessions and activity files on one time axis; the activities that started that day; the rows sources keep one of a day, every field as stored; every kind recorded that day with its rows by quarter hour; and the month around it, with the days that hold records and each daily value a source stored.
 
 ## Development
 

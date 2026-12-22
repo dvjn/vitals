@@ -1,9 +1,11 @@
 package records
 
 import (
+	"context"
 	"net/url"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
@@ -22,8 +24,16 @@ type Which struct {
 	TZ     string `json:"tz"`
 }
 
+type lastImport struct {
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // Index lists a kind's stored rows as the raw store holds them, every
-// revision, a page at a time.
+// revision, a page at a time. Without a kind it lists every kind the person
+// holds, with its counts and each source's latest import.
 func Index(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	which, err := r.Query[Which]()
@@ -32,6 +42,25 @@ func Index(r *web.Request) *web.Response {
 	}
 	loc := home.Timezone(r, which.TZ)
 
+	if which.Kind == "" {
+		imports, err := db.Select[lastImport](r, `
+			select distinct on (kind) kind, name, status, created_at
+			from imports where user_id = ?
+			order by kind, created_at desc`, user.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		return inertia.Render("Kinds", inertia.Props{
+			"imports": imports,
+			"inventory": inertia.Defer(func(ctx context.Context) ([]warehouse.Stock, error) {
+				kinds, err := warehouse.Kinds(ctx, user.ID)
+				if err != nil {
+					return nil, err
+				}
+				return warehouse.Inventory(ctx, user.ID, kinds)
+			}),
+		})
+	}
 	var from, to *time.Time
 	if start, err := warehouse.StartOfDay(which.Day, loc); err == nil {
 		end := start.AddDate(0, 0, 1)

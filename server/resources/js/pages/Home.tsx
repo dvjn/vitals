@@ -1,83 +1,37 @@
 import { Link, router } from '@inertiajs/react';
-import { ChevronDown } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { RouteSketch } from '@/components/activity/charts';
 import { type Activity, dateTime, duration, kindFill, km, sportName } from '@/components/activity/format';
-import { facts, Num, Series, Stat } from '@/components/activity/parts';
-import { useKeys } from '@/components/keys';
+import { facts, Label, Num, Series, Stat } from '@/components/activity/parts';
 import { buttonClass } from '@/components/ui/button';
 import { card, focusRing } from '@/components/ui/styles';
-import { DailyRows, DayActivities, DayHeader, DayKinds } from '@/components/warehouse/DayParts';
-import { Coverage, Inventory, type LastImport } from '@/components/warehouse/Inventory';
-import { MonthLedger } from '@/components/warehouse/MonthLedger';
-import { Timeline } from '@/components/warehouse/Timeline';
-import { type Day, dayHref, type Month, readerTimezone, type Stock } from '@/components/warehouse/types';
+import { Highlights } from '@/components/warehouse/Highlights';
+import { type Highlights as Held, readerTimezone } from '@/components/warehouse/types';
 import { AppShell } from '@/layouts/AppShell';
 
 interface Props {
     /** Whether the warehouse holds nothing. */
     empty: boolean;
-    /** The timezone the day and month are read in. */
+    /** The timezone days are read in. */
     timezone: string;
-    /** The date of the latest record. */
-    latest: string;
-    day: Day;
-    month: Month;
+    highlights: Held;
     /** The latest activities, newest first, with their routes and series. */
     recent: Activity[];
-    /** Each source's latest import. */
-    imports: LastImport[];
-    /** Every kind held, with its counts; it arrives after the page. */
-    inventory?: Stock[];
 }
 
-const only = ['day', 'month', 'timezone', 'latest'];
-const keys: [string, string][] = [
-    ['←', 'earlier'],
-    ['→', 'later'],
-    ['L', 'latest'],
-];
-
-export default function Home({ empty, timezone, latest, day, month, recent, imports, inventory }: Props) {
-    const [loading, setLoading] = useState(false);
-    const pick = useCallback((date: string) => {
-        router.get(
-            dayHref(date),
-            {},
-            {
-                only,
-                preserveState: true,
-                preserveScroll: true,
-                onStart: () => setLoading(true),
-                onFinish: () => setLoading(false),
-            },
-        );
-    }, []);
-
+export default function Home({ empty, timezone, highlights, recent }: Props) {
     // Days are read in the reader's timezone, which a visit without one learns here.
     const asked = useRef(false);
     useEffect(() => {
         if (asked.current || readerTimezone() === timezone) return;
         asked.current = true;
-        const stated = new URLSearchParams(window.location.search).get('day');
-        router.get('/', stated ? { day: stated, tz: readerTimezone() } : { tz: readerTimezone() }, {
-            only,
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-        });
+        router.get(
+            '/',
+            { tz: readerTimezone() },
+            { only: ['highlights', 'timezone'], preserveState: true, preserveScroll: true, replace: true },
+        );
     }, [timezone]);
-
-    useKeys(
-        useMemo(
-            () => ({
-                ArrowLeft: () => day.earlier && pick(day.earlier),
-                ArrowRight: () => day.later && pick(day.later),
-                l: () => day.date !== latest && pick(latest),
-            }),
-            [day.earlier, day.later, day.date, latest, pick],
-        ),
-    );
 
     if (empty) {
         return (
@@ -89,41 +43,80 @@ export default function Home({ empty, timezone, latest, day, month, recent, impo
                             Import a Strava archive, activity files or a Google Takeout to fill the warehouse.
                         </p>
                         <Link href="/imports" className={buttonClass('primary')}>
-                            Go to Imports
+                            <span className="unslant">Go to Imports</span>
                         </Link>
                     </section>
                 </div>
             </AppShell>
         );
     }
+    const [latest, ...earlier] = recent;
     return (
-        <AppShell title="Home" keys={keys}>
+        <AppShell title="Home">
             <div className="flex min-w-0 flex-col gap-2 py-4">
-                <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-3">
-                    <DayHeader day={day} timezone={timezone} latest={latest} onPick={pick} className="lg:col-span-2" />
-                    <Coverage stock={inventory} selected={day.date} onPick={pick} />
-                </div>
-                <div
-                    aria-busy={loading}
-                    className={`flex min-w-0 flex-col gap-2 transition-opacity motion-reduce:transition-none ${loading ? 'opacity-60' : ''}`}
+                <Highlights held={highlights} timezone={timezone} />
+                {latest && (
+                    <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-3">
+                        <Latest activity={latest} className="lg:col-span-2" />
+                        <section
+                            className={`flex min-w-0 flex-col gap-5 ${card}`}
+                            aria-label={`${latest.name}: heart rate and speed`}
+                        >
+                            <Series activity={latest} />
+                        </section>
+                    </div>
+                )}
+                <Recent activities={earlier} />
+                <Link
+                    href="/records"
+                    className={`flex h-row items-center gap-1 self-start type-label hover:text-fg ${focusRing}`}
                 >
-                    <MonthLedger month={month} selected={day.date} onPick={pick} />
-                    {day.kinds.length > 0 && <Timeline key={day.date} day={day} timezone={timezone} />}
-                    <DayActivities activities={day.activities} timezone={timezone} />
-                    <DailyRows rows={day.dailies} day={day.date} />
-                    <DayKinds kinds={day.kinds} day={day.date} />
-                </div>
-                <Recent activities={recent} onPick={pick} />
-                <Inventory stock={inventory} imports={imports} selected={day.date} onPick={pick} />
+                    All records <ArrowRight size={14} />
+                </Link>
             </div>
         </AppShell>
     );
 }
 
-const dateOf = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
+/** The latest activity, leading the page: its distance, its file's summary and its route. */
+function Latest({ activity: a, className }: { activity: Activity; className: string }) {
+    return (
+        <section
+            aria-label="Latest activity"
+            className={`relative flex min-w-0 flex-col gap-4 cut-corner rounded-card bg-accent p-4 text-on-accent sm:p-5 ${className}`}
+        >
+            <div className="min-w-0 max-sm:pr-24">
+                <Label className="text-on-accent/70">
+                    Latest · {sportName(a)} · {dateTime(a.start_time)}
+                </Label>
+                <h2 className="mt-1 truncate type-display text-3xl sm:text-4xl">{a.name}</h2>
+            </div>
+            <div className="mt-auto flex min-w-0 items-end gap-4">
+                <div className="flex min-w-0 flex-1 flex-col gap-4">
+                    <Num value={km(a.distance_m)} unit="km" className="text-7xl leading-[0.9] sm:text-8xl" />
+                    <dl className="grid grid-cols-3 gap-x-4 gap-y-3 border-t-2 border-on-accent pt-3 pr-6 sm:grid-cols-5">
+                        {facts(a).map(([label, value, unit]) => (
+                            <div key={label} className="min-w-0">
+                                <dt className="type-label text-on-accent/70">{label}</dt>
+                                <dd>
+                                    <Num value={value} unit={unit} className="text-2xl" />
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                </div>
+                <RouteSketch
+                    route={a.route}
+                    behind="var(--accent)"
+                    className="size-28 flex-none max-sm:absolute max-sm:top-3 max-sm:right-3 max-sm:size-20 sm:size-48"
+                />
+            </div>
+        </section>
+    );
+}
 
-/** The latest activities; each opens to its route and series, and to its day. */
-function Recent({ activities, onPick }: { activities: Activity[]; onPick: (date: string) => void }) {
+/** The activities before the latest; each opens to its route and series. */
+function Recent({ activities }: { activities: Activity[] }) {
     const [open, setOpen] = useState<string | null>(null);
     if (activities.length === 0) return null;
     return (
@@ -138,7 +131,7 @@ function Recent({ activities, onPick }: { activities: Activity[]; onPick: (date:
                                 type="button"
                                 aria-expanded={expanded}
                                 onClick={() => setOpen(expanded ? null : a.id)}
-                                className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-control py-2.5 text-left hover:bg-soft ${focusRing}`}
+                                className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-control py-2 text-left hover:bg-soft ${focusRing}`}
                             >
                                 <span className="flex size-12 flex-none items-center justify-center rounded-control bg-soft">
                                     <RouteSketch
@@ -185,16 +178,6 @@ function Recent({ activities, onPick }: { activities: Activity[]; onPick: (date:
                                                 </div>
                                             ))}
                                         </dl>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                onPick(dateOf.format(new Date(a.start_time)));
-                                                window.scrollTo({ top: 0 });
-                                            }}
-                                            className={`${buttonClass('secondary')} self-start`}
-                                        >
-                                            Open Day
-                                        </button>
                                     </div>
                                     <div className="flex min-w-0 flex-1 flex-col gap-5">
                                         <Series activity={a} />

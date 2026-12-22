@@ -75,6 +75,31 @@ export interface Month {
     dailies: (Lane & { field: string; values: (number | null)[] })[];
 }
 
+/** A measurement's latest day, the days up to it, and the average of the days before it. */
+export interface Highlight extends Lane {
+    /** The latest day with a value. */
+    date: string;
+    value: number;
+    /** The values of the days ending on `date`, null where a day has none. */
+    recent: (number | null)[];
+    /** The mean of the values on the seven days before `date`. */
+    average: number | null;
+    /** The device or app the values are of, when the kind's rows name several. */
+    origin: string;
+}
+
+/** The latest night's sleep: `value` is its minutes asleep; its stages are in seconds from its start. */
+export interface Sleep extends Highlight {
+    start: string;
+    end: string;
+    stages: Span[];
+}
+
+export interface Highlights {
+    sleep: Sleep | null;
+    metrics: Highlight[];
+}
+
 /** What the warehouse holds of one kind. */
 export interface Stock {
     source: string;
@@ -118,7 +143,7 @@ export function recordsHref(source: string, kind: string, day?: string): string 
     return `/records?${params.toString()}`;
 }
 
-/** Where Home shows a day in the reader's timezone. */
+/** Where a day is shown in the reader's timezone. */
 export function dayHref(day: string): string {
-    return `/?${new URLSearchParams({ day, tz: readerTimezone() }).toString()}`;
+    return `/days?${new URLSearchParams({ day, tz: readerTimezone() }).toString()}`;
 }

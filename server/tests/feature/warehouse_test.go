@@ -60,7 +60,7 @@ func fitPoint(kind, start, end string, value map[string]any) rawRow {
 	}}
 }
 
-func TestHomeDrawsADaysRecordsAsStored(t *testing.T) {
+func TestADayDrawsItsRecordsAsStored(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	storeRows(t, client, user.ID,
@@ -84,7 +84,7 @@ func TestHomeDrawsADaysRecordsAsStored(t *testing.T) {
 		rawRow{kind: "health.weight", at: "2024-03-01T07:00:00Z", payload: map[string]any{"weight grams": "70000"}},
 	)
 
-	client.ActingAs(&user).Get("/?day=2024-03-01").AssertOK().AssertInertia("Home").
+	client.ActingAs(&user).Get("/days?day=2024-03-01").AssertOK().AssertInertia("Day").
 		AssertProp("timezone", "UTC").
 		AssertProp("day.date", "2024-03-01").
 		AssertProp("day.from", "2024-03-01T00:00:00Z").
@@ -124,7 +124,7 @@ func TestHomeDrawsADaysRecordsAsStored(t *testing.T) {
 		AssertProp("day.dailies.0.payload.beats per minute", "58.5")
 }
 
-func TestHomeOpensAtTheDayOfTheLatestRecord(t *testing.T) {
+func TestDaysOpenAtTheDayOfTheLatestRecord(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	storeRows(t, client, user.ID,
@@ -132,23 +132,23 @@ func TestHomeOpensAtTheDayOfTheLatestRecord(t *testing.T) {
 		heartRate("2024-03-05T20:00:00Z", "61"),
 	)
 
-	client.ActingAs(&user).Get("/").AssertOK().AssertProp("day.date", "2024-03-05")
-	client.ActingAs(&user).Get("/?day=nonsense").AssertOK().AssertProp("day.date", "2024-03-05")
+	client.ActingAs(&user).Get("/days").AssertOK().AssertProp("day.date", "2024-03-05")
+	client.ActingAs(&user).Get("/days?day=nonsense").AssertOK().AssertProp("day.date", "2024-03-05")
 }
 
-func TestHomeReadsDaysInTheReadersTimezoneAndRemembersIt(t *testing.T) {
+func TestDaysAreReadInTheReadersTimezoneWhichIsRemembered(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	storeRows(t, client, user.ID, heartRate("2024-03-01T20:00:00Z", "60"))
 
 	// 20:00 UTC is 01:30 the next morning in India.
-	client.ActingAs(&user).Get("/?tz=Asia/Kolkata").AssertOK().
+	client.ActingAs(&user).Get("/days?tz=Asia/Kolkata").AssertOK().
 		AssertProp("timezone", "Asia/Kolkata").
 		AssertProp("day.date", "2024-03-02").
 		AssertProp("day.from", "2024-03-02T00:00:00+05:30").
 		AssertProp("day.series.0.points.0", []any{18.0, 60.0, 60.0})
-	client.ActingAs(&user).Get("/").AssertOK().AssertProp("timezone", "Asia/Kolkata").AssertProp("day.date", "2024-03-02")
-	client.ActingAs(&user).Get("/?tz=Not/AZone").AssertOK().AssertProp("timezone", "Asia/Kolkata")
+	client.ActingAs(&user).Get("/days").AssertOK().AssertProp("timezone", "Asia/Kolkata").AssertProp("day.date", "2024-03-02")
+	client.ActingAs(&user).Get("/days?tz=Not/AZone").AssertOK().AssertProp("timezone", "Asia/Kolkata")
 }
 
 func TestTheTimelineDrawsEachRecordsLatestRevisionAndTheDayCountsEveryRow(t *testing.T) {
@@ -160,13 +160,13 @@ func TestTheTimelineDrawsEachRecordsLatestRevisionAndTheDayCountsEveryRow(t *tes
 	gone.deleted = true
 	storeRows(t, client, user.ID, changed, gone)
 
-	client.ActingAs(&user).Get("/?day=2024-03-01").AssertOK().
+	client.ActingAs(&user).Get("/days?day=2024-03-01").AssertOK().
 		AssertProp("day.kinds.0.rows", 4).
 		AssertProp("day.series.0.samples", 1).
 		AssertProp("day.series.0.points.0", []any{120.0, 64.0, 64.0})
 }
 
-func TestHomeShowsTheMonthsDaysWithRecordsAndItsDailyValues(t *testing.T) {
+func TestADayShowsItsMonthsDaysWithRecordsAndDailyValues(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	daily := func(at, bpm string) rawRow {
@@ -182,7 +182,7 @@ func TestHomeShowsTheMonthsDaysWithRecordsAndItsDailyValues(t *testing.T) {
 		daily("2024-02-29T00:00:00Z", "40"),
 	)
 
-	client.ActingAs(&user).Get("/?day=2024-03-15").AssertOK().
+	client.ActingAs(&user).Get("/days?day=2024-03-15").AssertOK().
 		AssertProp("month.month", "2024-03").
 		AssertPropCount("month.days", 31).
 		AssertProp("month.days.0", "2024-03-01").
@@ -209,7 +209,7 @@ func TestTheInventoryCountsEachKindsRowsByMonth(t *testing.T) {
 		heartRate("2024-05-01T00:00:00Z", "60"),
 	)
 
-	client.ActingAs(&user).Get("/").AssertOK().AssertDeferred("inventory").LoadDeferredProps().
+	client.ActingAs(&user).Get("/records").AssertOK().AssertInertia("Kinds").AssertDeferred("inventory").LoadDeferredProps().
 		AssertPropCount("inventory", 1).
 		AssertProp("inventory.0.kind", "health.heart_rate").
 		AssertProp("inventory.0.records", 3).
@@ -262,11 +262,11 @@ func TestTheInventoryFollowsARecordDeletedAndStoredAgain(t *testing.T) {
 	row.deleted = true
 	storeRows(t, client, user.ID, row)
 
-	client.ActingAs(&user).Get("/").LoadDeferredProps().
+	client.ActingAs(&user).Get("/records").LoadDeferredProps().
 		AssertProp("inventory.0.records", 1).AssertProp("inventory.0.deleted", 1).AssertProp("inventory.0.revisions", 3)
 
 	row.deleted = false
 	storeRows(t, client, user.ID, row)
-	client.ActingAs(&user).Get("/").LoadDeferredProps().
+	client.ActingAs(&user).Get("/records").LoadDeferredProps().
 		AssertProp("inventory.0.records", 2).AssertProp("inventory.0.deleted", 0).AssertProp("inventory.0.revisions", 4)
 }

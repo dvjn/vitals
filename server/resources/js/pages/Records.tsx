@@ -59,10 +59,10 @@ export default function Records({ source, kind, day, timezone, rows }: Props) {
             <div className="flex min-w-0 flex-col gap-2 py-4">
                 <section className={`flex min-w-0 flex-col gap-3 ${card}`}>
                     <Link
-                        href={day ? dayHref(day) : '/'}
+                        href={day ? dayHref(day) : '/records'}
                         className={`flex items-center gap-1 self-start type-label hover:text-fg ${focusRing}`}
                     >
-                        <ArrowLeft size={14} /> {day ? 'Day' : 'Home'}
+                        <ArrowLeft size={14} /> {day ? 'Day' : 'Kinds'}
                     </Link>
                     <div className="flex min-w-0 flex-col gap-1">
                         <h2 className="font-mono text-xl font-semibold break-all">{kind}</h2>
