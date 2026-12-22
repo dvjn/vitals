@@ -25,12 +25,6 @@ Home is a glance at the latest of what the warehouse holds, in the reader's time
 
 It shows stored values and plain aggregates of them, such as sums and averages. It shows no scores and passes no judgement on a value.
 
-## Records
-
-Records lists every kind held, by source: its records, deleted records and revisions, its first and latest record, and the months it has rows in. Every kind opens its stored rows, a page at a time: each revision's payload as the source sent it.
-
-A month opens a day of it: a timeline of the day's heart rate, sleep and sleep stages, steps, distance, exercises, sessions and activity files on one time axis; the activities that started that day; the rows sources keep one of a day, every field as stored; every kind recorded that day with its rows by quarter hour; and the month around it, with the days that hold records and each daily value a source stored.
-
 ## Development
 
 ```sh

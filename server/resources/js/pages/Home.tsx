@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { RouteSketch } from '@/components/activity/charts';
 import { type Activity, dateTime, duration, kindFill, km, sportName } from '@/components/activity/format';
@@ -67,12 +67,6 @@ export default function Home({ empty, timezone, highlights, recent }: Props) {
                     </div>
                 )}
                 <Recent activities={earlier} />
-                <Link
-                    href="/records"
-                    className={`flex h-row items-center gap-1 self-start type-label hover:text-fg ${focusRing}`}
-                >
-                    All records <ArrowRight size={14} />
-                </Link>
             </div>
         </AppShell>
     );

@@ -1,13 +1,11 @@
 // Package warehouse reads the raw store for drawing: which kinds of record a
-// person holds and when, what a day and a month hold, and the stored rows
-// themselves. It reads what is stored, with plain aggregates for the
-// highlights (a day's sum, an average of days), and no scores; a series too
-// dense to draw is thinned to stored samples.
+// person holds and when, and the highlights of the latest of them. It reads
+// stored values and plain aggregates of them (a day's sum, an average of
+// days), and no scores.
 package warehouse
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 	_ "time/tzdata"
 
@@ -43,32 +41,6 @@ func Kinds(ctx context.Context, userID int64) ([]Kind, error) {
 			(select max(recorded_at) from raw_records r
 				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as last
 		from k order by k.source, k.kind`, userID, userID, userID, userID)
-}
-
-// Latest is the latest time any of the kinds was recorded at, or nil.
-func Latest(kinds []Kind) *time.Time {
-	var latest *time.Time
-	for _, k := range kinds {
-		if k.Last != nil && (latest == nil || k.Last.After(*latest)) {
-			latest = k.Last
-		}
-	}
-	return latest
-}
-
-// names is the kinds as a JSON array of {source, kind}, for a query to join
-// with jsonb_to_recordset, so it reads each kind through the store's index.
-func names(kinds []Kind) (string, error) {
-	type name struct {
-		Source string `json:"source"`
-		Kind   string `json:"kind"`
-	}
-	list := make([]name, len(kinds))
-	for i, k := range kinds {
-		list[i] = name{k.Source, k.Kind}
-	}
-	encoded, err := json.Marshal(list)
-	return string(encoded), err
 }
 
 // current is one kind's records recorded in a span of time, as r: each at the
