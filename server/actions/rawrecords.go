@@ -10,6 +10,8 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+
+	"app/warehouse"
 )
 
 type RawInput struct {
@@ -38,7 +40,7 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 	if len(records) == 0 {
 		return RawResult{}, nil
 	}
-	return db.TransactionValue(ctx, func(ctx context.Context) (RawResult, error) {
+	result, err := db.TransactionValue(ctx, func(ctx context.Context) (RawResult, error) {
 		latest, err := latestRevisions(ctx, userID, source, records)
 		if err != nil {
 			return RawResult{}, err
@@ -65,22 +67,33 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 				result.Created++
 			}
 			revision := last.Revision + 1
-			latest[key] = revisionHash{Revision: revision, Hash: hash}
+			recordedAt := record.RecordedAt
+			if record.Deleted && recordedAt == nil {
+				// A tombstone keeps its record's time, so reading a span of
+				// time finds it in place of the revisions it deletes.
+				recordedAt = last.RecordedAt
+			}
+			latest[key] = revisionHash{Revision: revision, Hash: hash, RecordedAt: recordedAt}
 			rows = append(rows, rawRow{
 				Kind: record.Kind, ExternalID: record.ExternalID, Revision: revision,
-				Deleted: record.Deleted, Payload: payload, ContentHash: hash, RecordedAt: record.RecordedAt,
+				Deleted: record.Deleted, Payload: payload, ContentHash: hash, RecordedAt: recordedAt,
 			})
 		}
 
 		return result, insertRevisions(ctx, userID, source, rows)
 	})
+	if err == nil && result.Created+result.Updated+result.Deleted > 0 {
+		err = warehouse.ForgetCounts(ctx, userID)
+	}
+	return result, err
 }
 
 type rawKey struct{ Kind, ExternalID string }
 
 type revisionHash struct {
-	Revision int
-	Hash     string
+	Revision   int
+	Hash       string
+	RecordedAt *time.Time
 }
 
 // latestRevisions is the latest revision and content hash of each of the
@@ -109,9 +122,10 @@ func latestRevisions(ctx context.Context, userID int64, source string, records [
 		ExternalID  string
 		Revision    int
 		ContentHash string
+		RecordedAt  *time.Time
 	}
 	rows, err := db.Select[stored](ctx, `
-		select distinct on (kind, external_id) kind, external_id, revision, content_hash
+		select distinct on (kind, external_id) kind, external_id, revision, content_hash, recorded_at
 		from raw_records
 		where user_id = ? and source = ?
 			and (kind, external_id) in (select r.k, r.e from jsonb_to_recordset(?::jsonb) as r(k text, e text))
@@ -123,7 +137,7 @@ func latestRevisions(ctx context.Context, userID int64, source string, records [
 
 	latest := make(map[rawKey]revisionHash, len(keys))
 	for _, row := range rows {
-		latest[rawKey{row.Kind, row.ExternalID}] = revisionHash{Revision: row.Revision, Hash: row.ContentHash}
+		latest[rawKey{row.Kind, row.ExternalID}] = revisionHash{Revision: row.Revision, Hash: row.ContentHash, RecordedAt: row.RecordedAt}
 	}
 	return latest, nil
 }

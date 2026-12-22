@@ -20,8 +20,10 @@ import (
 	"app/handlers/adminsigninprovider"
 	"app/handlers/adminuserpasswords"
 	"app/handlers/adminusers"
+	"app/handlers/connectedapps"
 	"app/handlers/home"
 	"app/handlers/imports"
+	"app/handlers/oauthauthorizations"
 	"app/handlers/oidcsessions"
 	"app/handlers/sessions"
 	"app/handlers/signinemails"
@@ -56,6 +58,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Patch("/account", account.Update)
 		route.Get("/account/sign-in", accountsignin.Edit)
 		route.Put("/account/sign-in/password", accountpasswords.Update)
+		route.Get("/account/apps", connectedapps.Index)
+		route.Delete("/account/apps/{app}", connectedapps.Destroy)
+		route.Get("/oauth/authorize", oauthauthorizations.Create)
+		route.Post("/oauth/authorize", oauthauthorizations.Store)
 		route.Redirect("/admin", "/admin/users")
 		route.Get("/admin/users", adminusers.Index)
 		route.Post("/admin/users", adminusers.Store)

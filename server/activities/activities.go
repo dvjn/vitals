@@ -82,6 +82,20 @@ func Recent(ctx context.Context, userID int64, sources []string, limit int) ([]A
 	return named(ctx, userID, rows)
 }
 
+// Between is the person's activities from the sources that started in
+// [from, to), newest first.
+func Between(ctx context.Context, userID int64, sources []string, from, to time.Time, limit int) ([]Activity, error) {
+	if len(sources) == 0 {
+		return []Activity{}, nil
+	}
+	rows, err := db.Select[row](ctx, fmt.Sprintf(latest, " and recorded_at >= ? and recorded_at < ?"),
+		userID, db.In(sources), from, to, limit)
+	if err != nil {
+		return nil, err
+	}
+	return named(ctx, userID, rows)
+}
+
 // named reads the rows and names each activity: by the Strava archive's
 // list when a row of it holds the file, else by the file's name.
 func named(ctx context.Context, userID int64, rows []row) ([]Activity, error) {
