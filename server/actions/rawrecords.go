@@ -177,3 +177,33 @@ func canonicalize(record RawInput) (json.RawMessage, string, error) {
 
 	return canonical, hex.EncodeToString(sum[:]), nil
 }
+
+// RawKind is how many records of one kind a person holds from a source: the
+// records whose latest revision is current, those deleted, every revision
+// stored, and the latest time any current record was recorded at.
+type RawKind struct {
+	Source           string     `json:"source"`
+	Kind             string     `json:"kind"`
+	Records          int        `json:"records"`
+	Deleted          int        `json:"deleted"`
+	Revisions        int        `json:"revisions"`
+	LatestRecordedAt *time.Time `json:"latest_recorded_at"`
+}
+
+// RawKinds counts a person's raw records by source and kind.
+func RawKinds(ctx context.Context, userID int64) ([]RawKind, error) {
+	return db.Select[RawKind](ctx, `
+		select latest.source, latest.kind,
+			count(*) filter (where not latest.deleted) as records,
+			count(*) filter (where latest.deleted) as deleted,
+			sum(latest.revision) as revisions,
+			max(latest.recorded_at) filter (where not latest.deleted) as latest_recorded_at
+		from (
+			select distinct on (source, kind, external_id) source, kind, external_id, revision, deleted, recorded_at
+			from raw_records
+			where user_id = ?
+			order by source, kind, external_id, revision desc
+		) latest
+		group by latest.source, latest.kind
+		order by latest.source, latest.kind`, userID)
+}

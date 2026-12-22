@@ -32,6 +32,11 @@
     --color-run: var(--run);
     --color-hrv: var(--hrv);
 
+    /* One colour per kind of activity. */
+    --color-walk: var(--walk);
+    --color-ride: var(--ride);
+    --color-other: var(--other);
+
     /* Sizes on the 4px grid, in rem so they follow the reader's font size. */
     --spacing-row: 2.25rem; /* nav, menu and list rows */
     --spacing-control: 2.5rem; /* buttons, inputs, tabs */
@@ -65,6 +70,9 @@
     --steps: #00a676;
     --run: #0a0b0d;
     --hrv: #8a3df0;
+    --walk: #00a676;
+    --ride: #2f62e8;
+    --other: #8a3df0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -86,6 +94,9 @@
         --steps: #20e3a2;
         --run: #d4ff3a;
         --hrv: #b26bff;
+        --walk: #20e3a2;
+        --ride: #5b8cff;
+        --other: #b26bff;
     }
 }
 

@@ -20,8 +20,8 @@ import (
 	"app/actions"
 )
 
-// fileRef is how a raw record names a stored original file.
-type fileRef struct {
+// FileRef is how a raw record names a stored original file.
+type FileRef struct {
 	SHA256 string `json:"sha256"`
 	Name   string `json:"name"`
 	Format string `json:"format,omitempty"`
@@ -37,9 +37,9 @@ var mediaTypes = map[string]string{
 // FIT files of the longest activities are tens of megabytes.
 const maxActivityFile = 256 << 20
 
-// rawFilePath is where a person's file with this hash lives on the default
+// RawFilePath is where a person's file with this hash lives on the default
 // disk.
-func rawFilePath(userID int64, sum string) string {
+func RawFilePath(userID int64, sum string) string {
 	return fmt.Sprintf("raw-files/%d/%s/%s", userID, sum[:2], sum)
 }
 
@@ -86,19 +86,19 @@ var errTooLarge = errors.New("activity file too large")
 
 // storeBytes keeps a file's bytes once per person, under their SHA-256, and
 // returns the reference a raw record holds.
-func (s *sink) storeBytes(ctx context.Context, data []byte, name, format string) (fileRef, error) {
+func (s *sink) storeBytes(ctx context.Context, data []byte, name, format string) (FileRef, error) {
 	hash := sha256.Sum256(data)
 	sum := hex.EncodeToString(hash[:])
-	ref := fileRef{SHA256: sum, Name: name, Format: format}
+	ref := FileRef{SHA256: sum, Name: name, Format: format}
 
-	stored := rawFilePath(s.imp.UserID, sum)
+	stored := RawFilePath(s.imp.UserID, sum)
 	missing, err := storage.Missing(ctx, stored)
 	if err != nil {
-		return fileRef{}, err
+		return FileRef{}, err
 	}
 	if missing {
 		if err := storage.Put(ctx, stored, data); err != nil {
-			return fileRef{}, err
+			return FileRef{}, err
 		}
 	}
 
@@ -118,13 +118,13 @@ func (s *sink) storeBytes(ctx context.Context, data []byte, name, format string)
 }
 
 // storeFile keeps an activity file without reading what it recorded.
-func (s *sink) storeFile(ctx context.Context, e entry) (fileRef, error) {
+func (s *sink) storeFile(ctx context.Context, e entry) (FileRef, error) {
 	data, name, _, err := readActivityFile(e)
 	if errors.Is(err, errTooLarge) {
-		return fileRef{}, errUnreadable
+		return FileRef{}, errUnreadable
 	}
 	if err != nil {
-		return fileRef{}, err
+		return FileRef{}, err
 	}
 	return s.storeBytes(ctx, data, name, activityFormat(e.Name))
 }
@@ -134,19 +134,19 @@ func (s *sink) storeFile(ctx context.Context, e entry) (fileRef, error) {
 // exported on its own and found in an archive is one record. The record holds
 // the file's reference and what it recorded, or a null summary, counted as
 // unreadable, when it can't be read.
-func (s *sink) activityFile(ctx context.Context, e entry) (fileRef, error) {
+func (s *sink) activityFile(ctx context.Context, e entry) (FileRef, error) {
 	data, name, unpacked, err := readActivityFile(e)
 	if errors.Is(err, errTooLarge) {
 		s.skip()
-		return fileRef{}, errUnreadable
+		return FileRef{}, errUnreadable
 	}
 	if err != nil {
-		return fileRef{}, err
+		return FileRef{}, err
 	}
 	format := activityFormat(e.Name)
 	ref, err := s.storeBytes(ctx, data, name, format)
 	if err != nil {
-		return fileRef{}, err
+		return FileRef{}, err
 	}
 	if s.files[ref.SHA256] {
 		return ref, nil
@@ -165,7 +165,7 @@ func (s *sink) activityFile(ctx context.Context, e entry) (fileRef, error) {
 	}
 	payload, err := json.Marshal(map[string]any{"file": ref, "summary": about})
 	if err != nil {
-		return fileRef{}, err
+		return FileRef{}, err
 	}
 	input := actions.RawInput{Kind: "activity_file", ExternalID: ref.SHA256, Payload: payload}
 	if about != nil && !about.start.IsZero() {

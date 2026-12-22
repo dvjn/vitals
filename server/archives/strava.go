@@ -29,7 +29,7 @@ import (
 // and to the value under activities/.
 func readStrava(ctx context.Context, entries []entry, s *sink) error {
 	list := findStravaList(entries)
-	files := map[string]fileRef{}
+	files := map[string]FileRef{}
 	for _, e := range entries {
 		if e.Dir || (list != nil && e.Name == list.Name) {
 			continue
@@ -58,7 +58,7 @@ func readStrava(ctx context.Context, entries []entry, s *sink) error {
 	return readStravaList(ctx, list, files, s)
 }
 
-func readStravaList(ctx context.Context, list *entry, files map[string]fileRef, s *sink) error {
+func readStravaList(ctx context.Context, list *entry, files map[string]FileRef, s *sink) error {
 	base := path.Dir(list.Name)
 	contents, err := list.Open()
 	if err != nil {
