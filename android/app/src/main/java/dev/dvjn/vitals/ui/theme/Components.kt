@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -31,7 +35,7 @@ import kotlin.math.tan
 
 /**
  * The app's one shape of its own: the lean of the web's buttons, as the shape
- * of a Material button. Given to the screen's main action only.
+ * of a Material button. Given to the screen's main action only, through [PrimaryButton].
  */
 object LeanShape : Shape {
     private val skew = tan(Math.toRadians(10.0)).toFloat()
@@ -85,6 +89,44 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
     ) {
         Column(content = content)
     }
+}
+
+/** The screen's one filled button, its main action, in the app's leaning shape. */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+) {
+    Button(onClick = onClick, modifier = modifier, enabled = enabled, shape = LeanShape, colors = colors) { Text(text) }
+}
+
+/**
+ * A quiet action beside or under the main one. Its text is [accent], as volt
+ * itself can't be read on the light background.
+ */
+@Composable
+fun QuietButton(text: String, onClick: () -> Unit, color: Color = MaterialTheme.colorScheme.accent) {
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = color)) { Text(text) }
+}
+
+/** How a status reads: all well, something to do, or neither. */
+enum class Tone { Good, Bad, Neutral }
+
+/** A status in a list item's supporting line, in its tone's colour. */
+@Composable
+fun StatusText(text: String, tone: Tone) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text,
+        color = when (tone) {
+            Tone.Good -> scheme.accent
+            Tone.Bad -> scheme.error
+            Tone.Neutral -> scheme.onSurfaceVariant
+        },
+    )
 }
 
 /** List items inside a [GroupCard] take the card's colour. */

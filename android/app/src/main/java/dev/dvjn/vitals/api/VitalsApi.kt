@@ -31,12 +31,6 @@ class VitalsApi(private val http: OkHttpClient, private val auth: Auth) {
     suspend fun connections(): List<Connection> =
         send("/api/connections", null) { json.decodeFromString(ConnectionList.serializer(), it).connections }
 
-    /** Queues a sync of a connection at the server; returns its message. */
-    suspend fun syncConnection(provider: String): String? =
-        send("/api/connections/$provider/sync", "".toRequestBody(JSON)) {
-            json.decodeFromString(ApiMessage.serializer(), it).message
-        }
-
     private suspend fun <T> send(path: String, body: RequestBody?, parse: (String) -> T): T {
         val server = auth.serverUrl ?: throw SignedOutException()
         var token = auth.accessToken()

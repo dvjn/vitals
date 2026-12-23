@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,8 +32,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.openInTab
-import dev.dvjn.vitals.ui.theme.LeanShape
 import dev.dvjn.vitals.ui.theme.Mark
+import dev.dvjn.vitals.ui.theme.PrimaryButton
 import dev.dvjn.vitals.ui.theme.accent
 import kotlinx.coroutines.launch
 
@@ -67,7 +66,7 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
 
     // Centred while it fits; scrolls above the keyboard and under large fonts when it doesn't.
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Mark(size = 56.dp)
             Spacer(Modifier.height(16.dp))
             Text("Vitals", style = MaterialTheme.typography.displayMedium)
@@ -95,20 +94,14 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
                 ),
             )
             Spacer(Modifier.height(16.dp))
-            Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn, shape = LeanShape) {
-                Text(
-                    when {
-                        signingIn -> "Signing in…"
-                        starting -> "Finding server…"
-                        else -> "Sign in"
-                    },
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-            Text(
-                "Signing in opens your server in a browser tab, then asks you to allow this app to add records and read your connections.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
+            PrimaryButton(
+                when {
+                    signingIn -> "Signing in…"
+                    starting -> "Finding server…"
+                    else -> "Sign in"
+                },
+                ::start,
+                enabled = server.isNotBlank() && !starting && !signingIn,
             )
         }
     }

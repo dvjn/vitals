@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
@@ -82,13 +82,7 @@ fun DebugPanel(container: AppContainer) {
 
     SectionTitle("Debug")
     GroupCard {
-        Text(
-            "Writes synthetic records as this app, for testing the sync.",
-            Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DebugButton("Seed Data", onClick = {
                 act { client ->
                     if (client.permissionController.getGrantedPermissions().containsAll(permissions)) {
@@ -118,13 +112,20 @@ fun DebugPanel(container: AppContainer) {
             DebugButton("Change Steps", onClick = { act { changeLatestSteps(it) } })
             DebugButton("Delete Steps", onClick = { act { deleteLatestSteps(it) } })
         }
-        message?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), style = MaterialTheme.typography.bodySmall) }
+        message?.let {
+            Text(
+                it,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
 @Composable
 private fun DebugButton(text: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick) { Text(text, color = MaterialTheme.colorScheme.onSurface) }
+    FilledTonalButton(onClick = onClick) { Text(text) }
 }
 
 private fun metadata(id: String, version: Long = 1) = Metadata.autoRecorded(device, id, version)

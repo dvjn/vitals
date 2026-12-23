@@ -23,21 +23,25 @@ val BarlowCondensed = FontFamily(
 
 private val base = Typography()
 
-/** Display, headline and title text: Barlow Condensed bold italic, at Material's sizes. */
+/**
+ * The app bar's title and the status card's headline: Barlow Condensed bold
+ * italic, at Material's sizes. The large app bar sets its title in
+ * headlineMedium, and titleLarge once collapsed.
+ */
 private fun TextStyle.display() = copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
 
 /** Body and label text: Barlow, with figures of one width so counts don't shift as they change. */
 private fun TextStyle.text(weight: FontWeight = FontWeight.Normal) =
     copy(fontFamily = Barlow, fontWeight = weight, fontFeatureSettings = "tnum")
 
-/** Material 3's type scale in the web app's faces. */
+/** Material 3's type scale in the web app's faces: Barlow for everything else, dialog titles included. */
 val Typography = Typography(
     displayLarge = base.displayLarge.display(),
     displayMedium = base.displayMedium.display(),
     displaySmall = base.displaySmall.display(),
     headlineLarge = base.headlineLarge.display(),
     headlineMedium = base.headlineMedium.display(),
-    headlineSmall = base.headlineSmall.display(),
+    headlineSmall = base.headlineSmall.text(FontWeight.SemiBold),
     titleLarge = base.titleLarge.display(),
     titleMedium = base.titleMedium.text(FontWeight.SemiBold),
     titleSmall = base.titleSmall.text(FontWeight.SemiBold),
