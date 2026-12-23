@@ -87,6 +87,7 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
   ```
 
   `created` counts records new to the store, `changed` records whose content differs from their latest revision (a new revision), `unchanged` records the same as their latest revision and deletions of records not held or already deleted, `deleted` tombstones written. An invalid batch stores nothing and gets a `422` naming each field, such as `{"message": "…", "errors": {"records.0.recorded_at": ["The recorded_at must be an RFC 3339 time."]}}`; a missing or expired token a `401`, a token without `health:write` a `403`.
+- Diagnostics: the Android app's debug build sends crash and diagnostic reports about itself to `POST /api/diagnostics` with a `health:write` token, 30 a minute per person, each a JSON object of at most 1 MiB whose `kind` is `crash`, `error` or `log`; its other fields (app and device versions, message, stack trace, breadcrumbs, logcat tail) are the app's own. They're kept as sent in `app_reports`, with the person and the OAuth client, and answered `201` with the report's `id`. Nothing shows them; read them from the database.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
 ## Skills

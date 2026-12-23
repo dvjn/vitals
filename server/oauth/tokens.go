@@ -217,7 +217,9 @@ func Revoke(ctx context.Context, client *models.OAuthClient, token string) error
 // Access is what an access token lets its bearer do, and for whom.
 type Access struct {
 	UserID int64
-	Scopes []string
+	// ClientID is the app's key in oauth_clients.
+	ClientID int64
+	Scopes   []string
 }
 
 // ErrInvalidToken is an access token that's unknown, revoked or expired.
@@ -227,13 +229,14 @@ var ErrInvalidToken = errors.New("oauth: invalid access token")
 // most once a minute.
 func Verify(ctx context.Context, token string) (*Access, error) {
 	held, err := db.SelectOne[struct {
-		OAuthGrantID int64 `db:"oauth_grant_id"`
-		UserID       int64
-		Scopes       string
-		ExpiresAt    time.Time
-		LastUsedAt   *time.Time
+		OAuthGrantID  int64 `db:"oauth_grant_id"`
+		OAuthClientID int64 `db:"oauth_client_id"`
+		UserID        int64
+		Scopes        string
+		ExpiresAt     time.Time
+		LastUsedAt    *time.Time
 	}](ctx, `
-		select t.oauth_grant_id, g.user_id, t.scopes, t.expires_at, g.last_used_at
+		select t.oauth_grant_id, g.oauth_client_id, g.user_id, t.scopes, t.expires_at, g.last_used_at
 		from oauth_tokens t join oauth_grants g on g.id = t.oauth_grant_id
 		where t.token_hash = ? and t.kind = 'access'`, hashOf(token))
 	if db.IsNotFound(err) {
@@ -251,7 +254,7 @@ func Verify(ctx context.Context, token string) (*Access, error) {
 			return nil, err
 		}
 	}
-	return &Access{UserID: held.UserID, Scopes: strings.Fields(held.Scopes)}, nil
+	return &Access{UserID: held.UserID, ClientID: held.OAuthClientID, Scopes: strings.Fields(held.Scopes)}, nil
 }
 
 // PruneExpired deletes codes and tokens that can no longer be used.
