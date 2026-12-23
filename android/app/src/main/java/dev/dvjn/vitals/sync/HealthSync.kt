@@ -27,8 +27,8 @@ sealed interface SyncOutcome {
 }
 
 /**
- * Sends Health Connect records to the server, each allowed type in turn (see
- * [TypeSync]). A run never throws: whatever goes wrong, out of memory
+ * Sends Health Connect records to the server, for every allowed type (see
+ * [RecordSync]). A run never throws: whatever goes wrong, out of memory
  * included, ends the run as [SyncOutcome.Failed], with its message and stack
  * trace kept in the sync state for the main screen. A type that fails
  * doesn't stop the others. A run that is cancelled (the system stopped its
@@ -98,31 +98,18 @@ class HealthSync(
         val types = RECORD_TYPES.filter { it.readPermission in granted }
         if (types.isEmpty()) return SyncOutcome.Failed("No record types are allowed. Allow them under Health Connect.", retry = false)
 
-        var step = 0
-        val sync = TypeSync(
+        var firstError: SyncOutcome.Failed? = null
+        RecordSync(
             source = HealthConnectSource(client),
             sendBody = api::sendRecords,
             store = store,
             now = now,
-            onProgress = { _progress.value = it.copy(step = step, steps = types.size) },
-        )
-        var firstError: SyncOutcome.Failed? = null
-        for (type in types) {
-            step++
-            _progress.value = (_progress.value ?: SyncProgress("")).copy(label = type.label, reached = null, step = step, steps = types.size)
-            try {
-                sync.sync(type)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SignedOutException) {
-                throw e
-            } catch (e: Throwable) {
-                Breadcrumbs.add("${type.kind} failed: $e")
-                Reporter.error(e, "sync ${type.kind}")
-                if (firstError == null) {
-                    firstError = SyncOutcome.Failed("${type.label}: ${describe(e)}", retry = true)
-                    onTrace(e.stackTraceToString())
-                }
+            onProgress = { _progress.value = it },
+        ).run(types) { type, e ->
+            Reporter.error(e, "sync ${type.kind}")
+            if (firstError == null) {
+                firstError = SyncOutcome.Failed("${type.label}: ${describe(e)}", retry = true)
+                onTrace(e.stackTraceToString())
             }
         }
         return firstError ?: SyncOutcome.Done

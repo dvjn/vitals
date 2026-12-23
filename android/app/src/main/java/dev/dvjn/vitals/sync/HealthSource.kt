@@ -36,6 +36,9 @@ interface HealthSource {
     /** Records that start before [before] and, with a [floor], at or after it, newest first. */
     suspend fun history(type: RecordType, before: Instant, floor: Instant?, pageToken: String?): RecordPage
 
+    /** When the type's oldest record is from, or null when it has none. */
+    suspend fun oldest(type: RecordType): Instant?
+
     suspend fun changes(type: RecordType, token: String): ChangesPage
 }
 
@@ -69,6 +72,15 @@ class HealthConnectSource(
         )
     }
 
+    override suspend fun oldest(type: RecordType): Instant? {
+        val response = backoff("oldest ${type.kind}") {
+            client.readRecords(
+                ReadRecordsRequest(type.type, TimeRangeFilter.after(Instant.EPOCH), ascendingOrder = true, pageSize = OLDEST_PAGE),
+            )
+        }
+        return response.records.firstNotNullOfOrNull { r -> r.toUpload()?.let { runCatching { Instant.parse(it.recordedAt) }.getOrNull() } }
+    }
+
     override suspend fun changes(type: RecordType, token: String): ChangesPage {
         val response = backoff("changes ${type.kind}") { client.getChanges(token) }
         return ChangesPage(
@@ -99,6 +111,7 @@ class HealthConnectSource(
 
     companion object {
         private const val RATE_LIMIT_TRIES = 7
+        private const val OLDEST_PAGE = 5
         private val SERIES = setOf("heart_rate", "speed", "power", "skin_temperature")
 
         fun pageSize(type: RecordType) = if (type.kind in SERIES) 50 else 1000

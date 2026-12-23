@@ -3,76 +3,82 @@ package dev.dvjn.vitals.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import dev.dvjn.vitals.health.RECORD_TYPES
-import dev.dvjn.vitals.ui.theme.BodyText
-import dev.dvjn.vitals.ui.theme.FieldRow
-import dev.dvjn.vitals.ui.theme.LabelText
-import dev.dvjn.vitals.ui.theme.Meta
-import dev.dvjn.vitals.ui.theme.PrimaryButton
-import dev.dvjn.vitals.ui.theme.Rule
-import dev.dvjn.vitals.ui.theme.SecondaryButton
-import dev.dvjn.vitals.ui.theme.SectionLabel
-import dev.dvjn.vitals.ui.theme.VCard
-import dev.dvjn.vitals.ui.theme.Vitals
+import dev.dvjn.vitals.ui.theme.GroupCard
+import dev.dvjn.vitals.ui.theme.LeanShape
+import dev.dvjn.vitals.ui.theme.SectionTitle
+import dev.dvjn.vitals.ui.theme.accent
+import dev.dvjn.vitals.ui.theme.groupItemColors
 
 /** What the app may read from Health Connect, type by type, and the way to allow more. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HealthScreen(state: AccessState, onBack: () -> Unit) {
     val context = LocalContext.current
-    val c = Vitals.colors
+    val scheme = MaterialTheme.colorScheme
     Screen("Health Connect", onBack) {
         val a = state.access ?: return@Screen
         if (!a.available) {
             HealthConnectMissing(a)
             return@Screen
         }
-        VCard {
-            FieldRow("Record types", "${a.allowed.size} of ${a.types.size} allowed")
-            Rule()
-            FieldRow("History", if (a.history) "All of it" else "30 days before access", if (a.history) c.fg else c.mute)
-            Rule()
-            FieldRow("Background", if (a.background) "Allowed" else "Off", if (a.background) c.fg else c.mute)
-            if (!a.background) BodyText("With background access off, the app syncs only while it's open.", color = c.mute, style = Meta)
-        }
-        if (a.missing.isNotEmpty() && state.asked) {
-            BodyText(
-                "Some access is still off. After two refusals Health Connect stops asking; turn it on in Health Connect instead.",
-                color = c.danger,
-                style = Meta,
+        GroupCard {
+            ListItem(
+                colors = groupItemColors(),
+                headlineContent = { Text("Record types") },
+                supportingContent = { Text("${a.allowed.size} of ${a.types.size} allowed") },
+            )
+            ListItem(
+                colors = groupItemColors(),
+                headlineContent = { Text("History") },
+                supportingContent = { Text(if (a.history) "All of it" else "The 30 days before access was first allowed") },
+            )
+            ListItem(
+                colors = groupItemColors(),
+                headlineContent = { Text("Background sync") },
+                supportingContent = { Text(if (a.backgroundOk) "Allowed" else "Off: the app syncs only while it's open") },
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (a.missing.isNotEmpty()) PrimaryButton("Allow Access", onClick = state.request)
-            SecondaryButton("Open Health Connect", onClick = { openHealthConnect(context) })
+        if (a.missing.isNotEmpty() && state.asked) {
+            Text(
+                "Some access is still off. After two refusals Health Connect stops asking; turn it on in Health Connect instead.",
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.error,
+            )
         }
-        SectionLabel("Record types")
-        VCard {
-            RECORD_TYPES.forEachIndexed { i, t ->
-                if (i > 0) Rule()
-                val status = when {
-                    t.kind in a.unsupported -> "Not on this phone"
-                    t.readPermission in a.granted -> "Allowed"
-                    else -> "Off"
-                }
-                TypeRow(t.label, status, on = status == "Allowed")
+        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (a.missing.isNotEmpty()) Button(onClick = state.request, shape = LeanShape) { Text("Allow access") }
+            OutlinedButton(onClick = { openHealthConnect(context) }) { Text("Open Health Connect", color = scheme.onSurface) }
+        }
+        SectionTitle("Record types")
+        GroupCard {
+            RECORD_TYPES.forEach { t ->
+                val allowed = t.readPermission in a.granted
+                ListItem(
+                    colors = groupItemColors(),
+                    headlineContent = { Text(t.label) },
+                    trailingContent = {
+                        when {
+                            t.kind in a.unsupported -> Text("Not on this phone")
+                            allowed -> Text("Allowed", color = scheme.accent)
+                            else -> Text("Off")
+                        }
+                    },
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun TypeRow(label: String, status: String, on: Boolean) {
-    val c = Vitals.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        BodyText(label, Modifier.weight(1f), color = if (on) c.fg else c.mute)
-        LabelText(status, color = if (on) c.accentText else c.mute)
     }
 }
 
@@ -81,12 +87,14 @@ private fun TypeRow(label: String, status: String, on: Boolean) {
 fun HealthConnectMissing(a: Access) {
     val context = LocalContext.current
     val update = a.sdk == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
-    VCard {
-        LabelText("Health Connect")
-        BodyText(
-            if (update) "Health Connect needs an update before the app can read from it."
-            else "Health Connect isn't on this phone. Install it, then come back.",
+    GroupCard {
+        ListItem(
+            colors = groupItemColors(),
+            headlineContent = { Text(if (update) "Health Connect needs an update" else "Health Connect isn't on this phone") },
+            supportingContent = { Text(if (update) "Update it, then come back." else "Install it, then come back.") },
         )
-        PrimaryButton(if (update) "Update Health Connect" else "Get Health Connect", onClick = { openHealthConnectStore(context) })
+        Button(onClick = { openHealthConnectStore(context) }, Modifier.padding(start = 16.dp, bottom = 16.dp), shape = LeanShape) {
+            Text(if (update) "Update Health Connect" else "Get Health Connect")
+        }
     }
 }

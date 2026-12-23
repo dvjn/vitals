@@ -6,8 +6,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import dev.dvjn.vitals.R
 
 val Barlow = FontFamily(
@@ -23,40 +21,30 @@ val BarlowCondensed = FontFamily(
     Font(R.font.barlow_condensed_extrabold_italic, FontWeight.ExtraBold, FontStyle.Italic),
 )
 
-/** Figures of one width, so counts line up and don't shift as they change. */
-private const val TABULAR = "tnum"
+private val base = Typography()
 
-/** Body text. */
-val Body = TextStyle(fontFamily = Barlow, fontSize = 15.sp, lineHeight = 22.sp, fontFeatureSettings = TABULAR)
+/** Display, headline and title text: Barlow Condensed bold italic, at Material's sizes. */
+private fun TextStyle.display() = copy(fontFamily = BarlowCondensed, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
 
-/** A row's name: body text with weight. */
-val Strong = Body.copy(fontWeight = FontWeight.SemiBold)
+/** Body and label text: Barlow, with figures of one width so counts don't shift as they change. */
+private fun TextStyle.text(weight: FontWeight = FontWeight.Normal) =
+    copy(fontFamily = Barlow, fontWeight = weight, fontFeatureSettings = "tnum")
 
-/** Smaller body text: hints and details. */
-val Meta = TextStyle(fontFamily = Barlow, fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = TABULAR)
-
-/** Headings, buttons and numbers: condensed italic capitals. Upper-case the text where it's used. */
-val Display = TextStyle(
-    fontFamily = BarlowCondensed,
-    fontWeight = FontWeight.ExtraBold,
-    fontStyle = FontStyle.Italic,
-    letterSpacing = 0.01.em,
-    lineHeight = 1.05.em,
-    fontFeatureSettings = TABULAR,
-)
-
-/** Labels and table heads: condensed spaced capitals. */
-val Label = TextStyle(
-    fontFamily = BarlowCondensed,
-    fontWeight = FontWeight.Bold,
-    fontSize = 14.sp,
-    lineHeight = 18.sp,
-    letterSpacing = 0.08.em,
-)
-
+/** Material 3's type scale in the web app's faces. */
 val Typography = Typography(
-    bodyLarge = Body,
-    bodyMedium = Body,
-    bodySmall = Meta,
-    labelLarge = Label,
+    displayLarge = base.displayLarge.display(),
+    displayMedium = base.displayMedium.display(),
+    displaySmall = base.displaySmall.display(),
+    headlineLarge = base.headlineLarge.display(),
+    headlineMedium = base.headlineMedium.display(),
+    headlineSmall = base.headlineSmall.display(),
+    titleLarge = base.titleLarge.display(),
+    titleMedium = base.titleMedium.text(FontWeight.SemiBold),
+    titleSmall = base.titleSmall.text(FontWeight.SemiBold),
+    bodyLarge = base.bodyLarge.text(),
+    bodyMedium = base.bodyMedium.text(),
+    bodySmall = base.bodySmall.text(),
+    labelLarge = base.labelLarge.text(FontWeight.SemiBold),
+    labelMedium = base.labelMedium.text(FontWeight.Medium),
+    labelSmall = base.labelSmall.text(FontWeight.Medium),
 )

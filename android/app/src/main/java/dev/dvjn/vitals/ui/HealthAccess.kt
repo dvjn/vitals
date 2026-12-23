@@ -1,8 +1,11 @@
 package dev.dvjn.vitals.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -90,7 +93,18 @@ fun rememberAccess(container: AppContainer): AccessState {
         refresh++
         if (granted.isNotEmpty()) container.syncNow()
     }
-    return AccessState(access, asked) { access?.let { launcher.launch(it.wanted) } }
+    // Before the first ask, on Android 13 and newer: may the app show notifications, where a long sync shows its progress?
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        access?.let { launcher.launch(it.wanted) }
+    }
+    return AccessState(access, asked) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !container.askedNotifications) {
+            container.askedNotifications = true
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            access?.let { launcher.launch(it.wanted) }
+        }
+    }
 }
 
 fun openHealthConnect(context: Context) {

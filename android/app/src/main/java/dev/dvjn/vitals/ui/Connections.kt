@@ -1,11 +1,14 @@
 package dev.dvjn.vitals.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -23,26 +25,20 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.api.Connection
 import dev.dvjn.vitals.openInTab
-import dev.dvjn.vitals.ui.theme.Badge
-import dev.dvjn.vitals.ui.theme.BodyText
-import dev.dvjn.vitals.ui.theme.Meta
-import dev.dvjn.vitals.ui.theme.SecondaryButton
-import dev.dvjn.vitals.ui.theme.Strong
-import dev.dvjn.vitals.ui.theme.Tone
-import dev.dvjn.vitals.ui.theme.VCard
-import dev.dvjn.vitals.ui.theme.Vitals
+import dev.dvjn.vitals.ui.theme.groupItemColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The server's connections, a card each: accounts at other services the server
- * syncs from. Read on every return to the screen, and again while one syncs.
+ * The server's connections, a list item each: accounts at other services the
+ * server syncs from. Read on every return to the screen, and again while one
+ * syncs.
  */
 @Composable
 fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val c = Vitals.colors
+    val scheme = MaterialTheme.colorScheme
     var connections by remember { mutableStateOf<List<Connection>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -75,14 +71,15 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
 
     val list = connections
     when {
-        list == null && error == null -> VCard { BodyText("Reading the server's connections…", color = c.mute, style = Meta) }
-        list == null -> VCard {
-            BodyText("The server's connections couldn't be read.", style = Strong)
-            BodyText(error ?: "", color = c.danger, style = Meta)
-            SecondaryButton("Try Again", onClick = { refresh++ })
-        }
+        list == null && error == null -> Unit
+        list == null -> ListItem(
+            colors = groupItemColors(),
+            headlineContent = { Text("The server's connections couldn't be read") },
+            supportingContent = { Text(error ?: "", color = scheme.error) },
+            trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry", color = scheme.onSurface) } },
+        )
         else -> list.forEach { conn ->
-            ConnectionCard(
+            ConnectionItem(
                 conn,
                 onConnect = {
                     if (!openInTab(context, conn.linkUrl)) scope.launch { snackbar.showSnackbar("No browser is installed. Install one to connect.") }
@@ -104,41 +101,39 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
 }
 
 @Composable
-private fun ConnectionCard(conn: Connection, onConnect: () -> Unit, onSync: () -> Unit) {
-    val c = Vitals.colors
-    VCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BodyText(conn.name, style = Strong)
-                BodyText(
-                    listOfNotNull("On the server", "last sync ${formatWhenInline(conn.lastSyncAt)}".takeIf { conn.connected })
-                        .joinToString(" · "),
-                    color = c.mute,
-                    style = Meta,
+private fun ConnectionItem(conn: Connection, onConnect: () -> Unit, onSync: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val linked = conn.connected && conn.status != "relink"
+    ListItem(
+        colors = groupItemColors(),
+        headlineContent = { Text(conn.name) },
+        supportingContent = {
+            Column {
+                Text(
+                    listOfNotNull(
+                        "On the server",
+                        when {
+                            conn.syncing -> "syncing"
+                            conn.status == "connected" -> "connected"
+                            conn.status == "not_linked" -> "not set up at ${conn.name}"
+                            conn.status == "relink" -> "connect it again"
+                            else -> "not connected"
+                        },
+                        "last sync ${formatWhenInline(conn.lastSyncAt)}".takeIf { conn.connected && conn.lastSyncAt != null },
+                    ).joinToString(" · "),
                 )
+                if (conn.status == "not_linked") Text("Its API hasn't set your account up. Each sync checks again.")
+                conn.lastError?.let { Text(it, Modifier.padding(top = 2.dp), color = scheme.error) }
             }
-            when {
-                conn.syncing -> Badge("Syncing")
-                conn.status == "connected" -> Badge("Connected")
-                conn.status == "not_linked" -> Badge("Not set up", Tone.Danger)
-                conn.status == "relink" -> Badge("Connect again", Tone.Danger)
-                else -> Badge("Not connected", Tone.Quiet)
+        },
+        trailingContent = {
+            if (linked) {
+                FilledTonalButton(onClick = onSync, enabled = !conn.syncing) { Text("Sync now") }
+            } else {
+                OutlinedButton(onClick = onConnect) { Text(if (conn.connected) "Reconnect" else "Connect", color = scheme.onSurface) }
             }
-        }
-        if (conn.status == "not_linked") {
-            BodyText("Connected, but ${conn.name} hasn't set your account up for its API. Each sync checks again.", color = c.mute, style = Meta)
-        }
-        conn.lastError?.let { BodyText(it, color = c.danger, style = Meta) }
-        Spacer(Modifier.height(2.dp))
-        when {
-            conn.status != "connected" && !conn.connected -> SecondaryButton("Connect", onClick = onConnect)
-            conn.status == "relink" -> SecondaryButton("Connect Again", onClick = onConnect)
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton(if (conn.syncing) "Syncing…" else "Sync Now", enabled = !conn.syncing, onClick = onSync)
-                if (conn.status != "connected") SecondaryButton("Connect Again", onClick = onConnect)
-            }
-        }
-    }
+        },
+    )
 }
 
 private fun returnMessage(name: String, result: String): String = when (result) {
