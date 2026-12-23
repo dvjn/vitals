@@ -31,7 +31,6 @@ import dev.dvjn.vitals.diagnostics.Breadcrumbs
 import dev.dvjn.vitals.diagnostics.Reporter
 import dev.dvjn.vitals.health.RECORD_TYPES
 import dev.dvjn.vitals.ui.formatCount
-import dev.dvjn.vitals.ui.formatDay
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -130,25 +129,24 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val history = p?.label?.endsWith("history") == true
         return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_sync)
             .setContentTitle(
                 when {
                     p == null || p.label.isBlank() -> "Syncing Health Connect"
-                    history -> "Sending history · ${p.label.substringBefore(": ")}"
-                    else -> "Syncing · ${p.label.substringBefore(": ")}"
+                    p.week != null -> "Sending history · ${p.week}"
+                    else -> "Syncing · ${p.label}"
                 },
             )
             .setContentText(
                 p?.let {
                     listOfNotNull(
-                        it.reached?.let { day -> "Back to ${formatDay(day)}" },
+                        it.label.takeIf { _ -> p.week != null },
                         "${formatCount(it.sentThisRun, "record")} sent",
                     ).joinToString(" · ")
                 },
             )
-            .setProgress(p?.steps ?: 0, p?.step ?: 0, p == null || p.steps == 0)
+            .setProgress(p?.steps ?: 0, ((p?.step ?: 1) - 1).coerceAtLeast(0), p == null || p.steps == 0)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -206,7 +204,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         /** Whether some record type's history hasn't all been sent: a backfill is under way, or yet to start. */
         private fun historyPending(state: SyncState): Boolean =
-            RECORD_TYPES.none { state.kinds[it.kind] != null } || state.kinds.values.any { it.changesToken == null }
+            RECORD_TYPES.none { state.kinds[it.kind] != null } || state.kinds.values.any { !it.exhausted }
 
         private fun stopReasonName(reason: Int): String = when (reason) {
             -1, -512 -> "unknown"

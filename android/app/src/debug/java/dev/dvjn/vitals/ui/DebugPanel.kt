@@ -3,6 +3,11 @@ package dev.dvjn.vitals.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,12 +37,8 @@ import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Percentage
 import dev.dvjn.vitals.AppContainer
-import dev.dvjn.vitals.ui.theme.BodyText
-import dev.dvjn.vitals.ui.theme.LabelText
-import dev.dvjn.vitals.ui.theme.Meta
-import dev.dvjn.vitals.ui.theme.SecondaryButton
-import dev.dvjn.vitals.ui.theme.VCard
-import dev.dvjn.vitals.ui.theme.Vitals
+import dev.dvjn.vitals.ui.theme.GroupCard
+import dev.dvjn.vitals.ui.theme.SectionTitle
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -79,11 +80,16 @@ fun DebugPanel(container: AppContainer) {
         if (granted.containsAll(permissions)) act { seed(it) } else message = "Write access wasn't allowed."
     }
 
-    VCard {
-        LabelText("Debug")
-        BodyText("Writes synthetic records as this app, for testing the sync.", color = Vitals.colors.mute, style = Meta)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("Seed Data", onClick = {
+    SectionTitle("Debug")
+    GroupCard {
+        Text(
+            "Writes synthetic records as this app, for testing the sync.",
+            Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DebugButton("Seed Data", onClick = {
                 act { client ->
                     if (client.permissionController.getGrantedPermissions().containsAll(permissions)) {
                         seed(client)
@@ -93,7 +99,7 @@ fun DebugPanel(container: AppContainer) {
                     }
                 }
             })
-            SecondaryButton("Seed Two Years", onClick = {
+            DebugButton("Seed Two Years", onClick = {
                 act { client ->
                     if (!client.permissionController.getGrantedPermissions().containsAll(permissions)) {
                         request.launch(permissions)
@@ -109,11 +115,16 @@ fun DebugPanel(container: AppContainer) {
                     "Seeding two years…"
                 }
             })
-            SecondaryButton("Change Steps", onClick = { act { changeLatestSteps(it) } })
-            SecondaryButton("Delete Steps", onClick = { act { deleteLatestSteps(it) } })
+            DebugButton("Change Steps", onClick = { act { changeLatestSteps(it) } })
+            DebugButton("Delete Steps", onClick = { act { deleteLatestSteps(it) } })
         }
-        message?.let { BodyText(it, style = Meta) }
+        message?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), style = MaterialTheme.typography.bodySmall) }
     }
+}
+
+@Composable
+private fun DebugButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick) { Text(text, color = MaterialTheme.colorScheme.onSurface) }
 }
 
 private fun metadata(id: String, version: Long = 1) = Metadata.autoRecorded(device, id, version)

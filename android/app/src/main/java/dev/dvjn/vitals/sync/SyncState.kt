@@ -17,15 +17,18 @@ data class KindState(
     val changesToken: String? = null,
     /** The token taken before reading history, so nothing written meanwhile is missed. */
     val pendingToken: String? = null,
-    /** History has been sent back to here (an instant); null before it starts. */
+    /** History has been sent back to here (an instant); null before it starts and once it's exhausted. */
     val historyBefore: String? = null,
-    /** How far back history is read: the oldest record, or, after a token expired, a day before the last sync. */
+    /** How far back history is read: the type's oldest record, or, after a token expired, a day before the last sync. */
     val historyFloor: String? = null,
     val lastSyncAt: String? = null,
     val recordsSent: Long = 0,
     val deletionsSent: Long = 0,
     val result: BatchResult = BatchResult(),
-)
+) {
+    /** The type's history has all been sent, back to its oldest record: it has a changes token to read from. */
+    val exhausted: Boolean get() = changesToken != null
+}
 
 @Serializable
 data class SyncState(
@@ -36,6 +39,8 @@ data class SyncState(
     /** The last error's stack trace, to copy or share; kept until the next error. */
     val lastErrorTrace: String? = null,
     val lastErrorAt: String? = null,
+    /** Every type still sending history has sent it back to here, the start of a week; null when none is. */
+    val historyThrough: String? = null,
     /** When the run in flight began; still set on a later launch if the process died under it. */
     val runningSince: String? = null,
 )
