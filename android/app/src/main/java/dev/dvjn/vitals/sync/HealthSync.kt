@@ -12,10 +12,12 @@ import dev.dvjn.vitals.health.BACKGROUND_PERMISSION
 import dev.dvjn.vitals.health.RECORD_TYPES
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
 /** How a run went. */
 sealed interface SyncOutcome {
@@ -28,8 +30,9 @@ sealed interface SyncOutcome {
  * Sends Health Connect records to the server, each allowed type in turn (see
  * [TypeSync]). A run never throws: whatever goes wrong, out of memory
  * included, ends the run as [SyncOutcome.Failed], with its message and stack
- * trace kept in the sync state for the Status screen. A type that fails
- * doesn't stop the others.
+ * trace kept in the sync state for the main screen. A type that fails
+ * doesn't stop the others. A run that is cancelled (the system stopped its
+ * worker) rethrows, having noted that it's no longer running.
  */
 class HealthSync(
     private val context: Context,
@@ -45,12 +48,14 @@ class HealthSync(
         if (!running.tryLock()) return SyncOutcome.AlreadyRunning
         try {
             _progress.value = SyncProgress("Starting")
-            store.update { it.copy(lastRunAt = now().toString()) }
+            store.update { it.copy(lastRunAt = now().toString(), runningSince = now().toString()) }
             Breadcrumbs.add("sync start, background=$background")
             var trace: String? = null
             val outcome = try {
                 runLocked(background) { trace = it }
             } catch (e: CancellationException) {
+                Breadcrumbs.add("sync stopped: ${e.message}")
+                withContext(NonCancellable) { store.update { it.copy(runningSince = null) } }
                 throw e
             } catch (e: SignedOutException) {
                 SyncOutcome.Failed(e.message ?: "Signed out.", retry = false)
@@ -63,11 +68,12 @@ class HealthSync(
             store.update {
                 when (outcome) {
                     is SyncOutcome.Failed -> it.copy(
+                        runningSince = null,
                         lastError = outcome.message,
                         lastErrorTrace = trace ?: it.lastErrorTrace,
                         lastErrorAt = now().toString(),
                     )
-                    else -> it.copy(lastError = null, lastSuccessAt = now().toString())
+                    else -> it.copy(runningSince = null, lastError = null, lastSuccessAt = now().toString())
                 }
             }
             return outcome
@@ -87,21 +93,23 @@ class HealthSync(
             client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
             HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
         ) {
-            return SyncOutcome.Failed("Background reads aren't allowed. Allow them under Health.", retry = false)
+            return SyncOutcome.Failed("Background reads aren't allowed. Allow them under Health Connect.", retry = false)
         }
         val types = RECORD_TYPES.filter { it.readPermission in granted }
-        if (types.isEmpty()) return SyncOutcome.Failed("No record types are allowed. Allow them under Health.", retry = false)
+        if (types.isEmpty()) return SyncOutcome.Failed("No record types are allowed. Allow them under Health Connect.", retry = false)
 
+        var step = 0
         val sync = TypeSync(
             source = HealthConnectSource(client),
             sendBody = api::sendRecords,
             store = store,
             now = now,
-            onProgress = { _progress.value = it },
+            onProgress = { _progress.value = it.copy(step = step, steps = types.size) },
         )
         var firstError: SyncOutcome.Failed? = null
         for (type in types) {
-            _progress.value = (_progress.value ?: SyncProgress("")).copy(label = type.label, reached = null)
+            step++
+            _progress.value = (_progress.value ?: SyncProgress("")).copy(label = type.label, reached = null, step = step, steps = types.size)
             try {
                 sync.sync(type)
             } catch (e: CancellationException) {

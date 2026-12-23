@@ -23,11 +23,17 @@ val BarlowCondensed = FontFamily(
     Font(R.font.barlow_condensed_extrabold_italic, FontWeight.ExtraBold, FontStyle.Italic),
 )
 
+/** Figures of one width, so counts line up and don't shift as they change. */
+private const val TABULAR = "tnum"
+
 /** Body text. */
-val Body = TextStyle(fontFamily = Barlow, fontSize = 15.sp, lineHeight = 22.sp)
+val Body = TextStyle(fontFamily = Barlow, fontSize = 15.sp, lineHeight = 22.sp, fontFeatureSettings = TABULAR)
+
+/** A row's name: body text with weight. */
+val Strong = Body.copy(fontWeight = FontWeight.SemiBold)
 
 /** Smaller body text: hints and details. */
-val Meta = TextStyle(fontFamily = Barlow, fontSize = 13.sp, lineHeight = 18.sp)
+val Meta = TextStyle(fontFamily = Barlow, fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = TABULAR)
 
 /** Headings, buttons and numbers: condensed italic capitals. Upper-case the text where it's used. */
 val Display = TextStyle(
@@ -36,6 +42,7 @@ val Display = TextStyle(
     fontStyle = FontStyle.Italic,
     letterSpacing = 0.01.em,
     lineHeight = 1.05.em,
+    fontFeatureSettings = TABULAR,
 )
 
 /** Labels and table heads: condensed spaced capitals. */

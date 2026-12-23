@@ -25,7 +25,8 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * Debug builds send crash and diagnostic reports to the server
  * (`POST /api/diagnostics`): a crash is written to a file as the app dies and
- * sent on the next launch; an error the app caught is sent at once. Each holds
+ * sent on the next launch; an error the app caught, and a note of a sync that
+ * stopped without one, are sent at once. Each holds
  * the app, device and Health Connect versions, the stack trace, the latest
  * breadcrumbs and the app's own Logcat tail.
  */
@@ -50,6 +51,13 @@ object Reporter {
     fun error(error: Throwable, where: String) {
         if (!::container.isInitialized || error is CancellationException) return
         runCatching { write(report("error", error, where)) }
+        sendPending()
+    }
+
+    /** Sends a note of something that isn't an error but is worth knowing: a sync the system stopped. */
+    fun log(message: String, where: String) {
+        if (!::container.isInitialized) return
+        runCatching { write(report("log", null, where, message)) }
         sendPending()
     }
 
@@ -86,14 +94,14 @@ object Reporter {
         dir.listFiles { f -> f.name.endsWith(".json") }?.sortedByDescending { it.name }?.drop(20)?.forEach { it.delete() }
     }
 
-    private fun report(kind: String, error: Throwable, where: String): String {
+    private fun report(kind: String, error: Throwable?, where: String, message: String? = null): String {
         val context = container.context
         val base = buildJsonObject {
             put("kind", kind)
             put("at", Instant.now().toString())
             put("where", where)
-            put("message", "${error::class.java.name}: ${error.message}")
-            put("stack", error.stackTraceToString().take(200_000))
+            put("message", message ?: "${error!!::class.java.name}: ${error.message}")
+            if (error != null) put("stack", error.stackTraceToString().take(200_000))
             putJsonObject("app") {
                 put("version", BuildConfig.VERSION_NAME)
                 put("version_code", BuildConfig.VERSION_CODE)

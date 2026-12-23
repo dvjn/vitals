@@ -13,7 +13,6 @@ import androidx.lifecycle.lifecycleScope
 import dev.dvjn.vitals.auth.AuthState
 import dev.dvjn.vitals.ui.App
 import dev.dvjn.vitals.ui.ConnectionReturn
-import dev.dvjn.vitals.ui.Tab
 import dev.dvjn.vitals.ui.UiState
 import dev.dvjn.vitals.ui.theme.VitalsTheme
 import kotlinx.coroutines.launch
@@ -47,7 +46,6 @@ class MainActivity : ComponentActivity() {
                     container.auth.complete(uri)
                     container.scheduleSync()
                     ui.signInError.value = null
-                    ui.tab.value = Tab.Health
                 } catch (e: Exception) {
                     ui.signInError.value = e.message ?: "Sign-in failed."
                 } finally {
@@ -55,7 +53,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "/connections" -> {
-                ui.tab.value = Tab.Connections
                 ui.connectionReturn.value = ConnectionReturn(
                     uri.getQueryParameter("provider") ?: "",
                     uri.getQueryParameter("result") ?: "failed",
