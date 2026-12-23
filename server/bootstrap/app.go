@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -28,6 +29,8 @@ func Options() laravel.Options {
 	return laravel.Options{
 		Routes: laravel.Routes{
 			Web:    routes.Web,
+			API:    routes.API,
+			Bare:   routes.OAuth,
 			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
@@ -35,6 +38,13 @@ func Options() laravel.Options {
 			// app, comma separated, so redirects keep https. The kernel is built
 			// before .env reaches the process environment, so read it here...
 			m.Proxies = config.ReadEnv(config.Root()).List("TRUSTED_PROXIES")
+
+			// MCP clients in a browser, such as an inspector, discover and
+			// call the server and its authorization server from their origin.
+			m.Replace(middleware.HandleCORS{
+				Paths:          []string{"api/*", "mcp", "oauth/register", "oauth/token", "oauth/revoke", ".well-known/*"},
+				ExposedHeaders: []string{"WWW-Authenticate", "Mcp-Session-Id", "Mcp-Protocol-Version"},
+			})
 
 			m.Web.Append(auth.Session[models.User]{})
 			m.Web.Append(web.MiddlewareFunc(rememberVisits))
