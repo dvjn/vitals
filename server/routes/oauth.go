@@ -6,6 +6,8 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/apiconnections"
+	"app/handlers/apiconnectionsyncs"
 	"app/handlers/appreports"
 	"app/handlers/healthconnectrecords"
 	"app/handlers/oauthclients"
@@ -42,6 +44,9 @@ func API(route *routing.Router, cfg *config.Config) {
 	route.Middleware(oauth.Bearer{Scope: oauth.ScopeWrite}).
 		Post("/health-connect/records", healthconnectrecords.Store).
 		Limits(web.Limits{Body: 64 << 20, Fields: web.NoLimit})
+
+	route.Middleware(oauth.Bearer{Scope: oauth.ScopeRead}).Get("/connections", apiconnections.Index)
+	route.Middleware(oauth.Bearer{Scope: oauth.ScopeWrite}).Post("/connections/{provider}/sync", apiconnectionsyncs.Store)
 	route.Middleware(oauth.Bearer{Scope: oauth.ScopeWrite}, middleware.ThrottlePerMinute(30).WithBucket("app-reports")).
 		Post("/diagnostics", appreports.Store).
 		Limits(web.Limits{Body: appreports.MaxBytes, Fields: web.NoLimit})
