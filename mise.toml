@@ -2,6 +2,7 @@
 air = "1.67.4"
 "github:laravel/cli-releases" = "0.5.5"
 go = "1.27.5"
+java = "temurin-21.0.13+9.0.LTS"
 node = "24.23.0"
 
 # Local SSO through the mock provider (mise run dev:sso).
@@ -94,3 +95,19 @@ run = "npm run types:check"
 description = "Lint and format-check the frontend"
 dir = "server"
 run = "npm run check"
+
+# The Android app (android/). Needs ANDROID_HOME, or sdk.dir in android/local.properties.
+[tasks."android:check"]
+description = "Lint, unit-test and build the Android app"
+dir = "android"
+run = "./gradlew --console=plain lintDebug testDebugUnitTest assembleDebug"
+
+[tasks."android:build"]
+description = "Build the Android app's debug APK"
+dir = "android"
+run = "./gradlew --console=plain assembleDebug"
+
+[tasks."android:install"]
+description = "Build the debug APK and install it on the connected device or emulator"
+dir = "android"
+run = "./gradlew --console=plain installDebug"
