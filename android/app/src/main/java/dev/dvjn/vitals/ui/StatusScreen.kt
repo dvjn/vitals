@@ -1,6 +1,21 @@
 package dev.dvjn.vitals.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import dev.dvjn.vitals.diagnostics.Reporter
+import dev.dvjn.vitals.ui.theme.SecondaryButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +36,7 @@ import dev.dvjn.vitals.ui.theme.Meta
 import dev.dvjn.vitals.ui.theme.PrimaryButton
 import dev.dvjn.vitals.ui.theme.VCard
 import dev.dvjn.vitals.ui.theme.Vitals
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -41,14 +57,26 @@ fun StatusScreen(container: AppContainer) {
             if (progress != null) "Syncing…" else "Sync Now",
             enabled = progress == null,
             onClick = {
-                container.scope.launch { container.sync.run(background = false) }
+                container.scope.launch {
+                    try {
+                        container.sync.run(background = false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Reporter.error(e, "sync now")
+                    }
+                }
             },
         )
     }
-    progress?.let { BodyText(it, color = c.mute, style = Meta) }
+    progress?.let { p ->
+        val reached = p.reached?.let { " · back to $it" } ?: ""
+        BodyText("${p.label}$reached · ${formatCount(p.sentThisRun)} records sent", color = c.mute, style = Meta)
+    }
     state.lastError?.let {
         BodyText("Last run ${formatWhen(state.lastRunAt).lowercase()}: $it", color = c.danger, style = Meta)
     }
+    state.lastErrorTrace?.let { trace -> LastError(trace, state.lastErrorAt) }
 
     val synced = RECORD_TYPES.mapNotNull { t -> state.kinds[t.kind]?.let { t.label to it } }
     val rows = synced.filter { (_, k) -> k.recordsSent + k.deletionsSent > 0 || k.historyBefore != null }
@@ -60,6 +88,40 @@ fun StatusScreen(container: AppContainer) {
         rows.forEach { (label, k) -> KindRow(label, k) }
         val empty = synced.size - rows.size
         if (empty > 0) BodyText("$empty more allowed kinds have no records in Health Connect.", color = c.mute, style = Meta)
+    }
+}
+
+/** The last error's stack trace, folded away, with Copy and Share to send it on. */
+@Composable
+private fun LastError(trace: String, at: String?) {
+    val c = Vitals.colors
+    val context = LocalContext.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    VCard {
+        LabelText("Last error")
+        BodyText("${formatWhen(at)} · ${trace.lineSequence().first()}", color = c.mute, style = Meta)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(if (open) "Hide Trace" else "Show Trace", onClick = { open = !open })
+            SecondaryButton("Copy", onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("vitals error", trace))
+            })
+            SecondaryButton("Share", onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "vitals sync error")
+                    .putExtra(Intent.EXTRA_TEXT, trace)
+                context.startActivity(Intent.createChooser(send, "Share the error"))
+            })
+        }
+        if (open) {
+            Text(
+                trace,
+                style = Meta.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp),
+                color = c.fg,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                softWrap = false,
+            )
+        }
     }
 }
 

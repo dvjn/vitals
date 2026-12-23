@@ -10,7 +10,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.dvjn.vitals.VitalsApp
 import dev.dvjn.vitals.auth.SignedOutException
+import dev.dvjn.vitals.diagnostics.Reporter
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /** The periodic background sync. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -23,6 +25,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
         } catch (_: SignedOutException) {
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Reporter.error(e, "sync worker")
+            Result.retry()
         }
     }
 
