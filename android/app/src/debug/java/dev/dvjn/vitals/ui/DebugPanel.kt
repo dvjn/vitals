@@ -42,6 +42,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import dev.dvjn.vitals.diagnostics.Breadcrumbs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val WRITE_TYPES = listOf(
@@ -89,6 +91,22 @@ fun DebugPanel(container: AppContainer) {
                         request.launch(permissions)
                         "Asking for write access…"
                     }
+                }
+            })
+            SecondaryButton("Seed Two Years", onClick = {
+                act { client ->
+                    if (!client.permissionController.getGrantedPermissions().containsAll(permissions)) {
+                        request.launch(permissions)
+                        return@act "Asking for write access…"
+                    }
+                    container.scope.launch {
+                        try {
+                            seedYears(client, days = 730) { message = it }
+                        } catch (e: Exception) {
+                            message = "Failed: ${e.message}"
+                        }
+                    }
+                    "Seeding two years…"
                 }
             })
             SecondaryButton("Change Steps", onClick = { act { changeLatestSteps(it) } })
@@ -147,6 +165,79 @@ private suspend fun seed(client: HealthConnectClient): String {
     }
     records.chunked(500).forEach { client.insertRecords(it) }
     return "Wrote ${records.size} records over ${SEED_DAYS.size} days."
+}
+
+/**
+ * Writes [days] of dense, watch-like history, oldest day first: heart rate
+ * every 6 seconds in hourly records, sleep with stages every night, steps,
+ * distance and calories in 15-minute and hourly intervals, a workout every
+ * other day, and daily SpO2, HRV and resting heart rate, weight weekly. Record
+ * IDs are stable, so running it again rewrites the same records.
+ */
+private suspend fun seedYears(client: HealthConnectClient, days: Int, report: (String) -> Unit) {
+    val utc = ZoneOffset.UTC
+    val started = System.currentTimeMillis()
+    var written = 0L
+    for (d in days downTo 1) {
+        val day = dayStart(d.toLong())
+        val records = mutableListOf<Record>()
+        for (h in 0 until 24) {
+            val start = day.plus(Duration.ofHours(h.toLong()))
+            val end = start.plus(Duration.ofHours(1))
+            val samples = (0 until 600).map { i ->
+                val bpm = 55 + (h * 3 + i / 50 + d) % 45 + if (h in 7..8) 40 else 0
+                HeartRateRecord.Sample(start.plus(Duration.ofSeconds(i * 6L)), bpm.toLong().coerceIn(40, 190))
+            }
+            records += HeartRateRecord(start, utc, end, utc, samples, metadata("y-hr-$d-$h"))
+            records += TotalCaloriesBurnedRecord(start, utc, end, utc, Energy.kilocalories(70.0 + (h * 7 + d) % 40), metadata("y-cal-$d-$h"))
+            if (h in 7..21) {
+                for (q in 0 until 4) {
+                    val qs = start.plus(Duration.ofMinutes(q * 15L))
+                    val qe = qs.plus(Duration.ofMinutes(15))
+                    val steps = 50L + (h * 31 + q * 17 + d * 7) % 900
+                    records += StepsRecord(qs, utc, qe, utc, steps, metadata("y-steps-$d-$h-$q"))
+                    records += DistanceRecord(qs, utc, qe, utc, Length.meters(steps * 0.75), metadata("y-dist-$d-$h-$q"))
+                }
+            }
+        }
+        val sleepStart = day.minus(Duration.ofMinutes(60L + d % 50))
+        var at = sleepStart
+        val stages = (0 until 32).map { i ->
+            val stage = listOf(
+                SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_DEEP,
+                SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_REM,
+            )[i % 4].let { if ((i + d) % 11 == 0) SleepSessionRecord.STAGE_TYPE_AWAKE else it }
+            SleepSessionRecord.Stage(at, at.plus(Duration.ofMinutes(10L + (i * 7 + d) % 15)), stage).also { at = it.endTime }
+        }
+        records += SleepSessionRecord(sleepStart, utc, at, utc, metadata("y-sleep-$d"), stages = stages)
+        records += RestingHeartRateRecord(at, utc, 50L + d % 8, metadata("y-rhr-$d"))
+        records += HeartRateVariabilityRmssdRecord(at, utc, 35.0 + d % 20, metadata("y-hrv-$d"))
+        records += OxygenSaturationRecord(at, utc, Percentage(94.0 + d % 5), metadata("y-spo2-$d"))
+        if (d % 7 == 0) records += WeightRecord(at.plus(Duration.ofMinutes(20)), utc, Mass.kilograms(70.0 + d % 30 * 0.1), metadata("y-weight-$d"))
+        if (d % 2 == 0) {
+            val run = day.plus(Duration.ofHours(7))
+            records += ExerciseSessionRecord(
+                run, utc, run.plus(Duration.ofMinutes(50)), utc, metadata("y-run-$d"),
+                ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, title = "Run",
+            )
+        }
+        var attempt = 0
+        while (true) {
+            try {
+                client.insertRecords(records)
+                break
+            } catch (e: Exception) {
+                if (++attempt > 20) throw e
+                Breadcrumbs.add("seed day -$d waits: $e")
+                report("Waiting for Health Connect: ${e.message}")
+                delay(30_000)
+            }
+        }
+        written += records.size
+        val line = "Seeded back to ${day.toString().take(10)}: $written records, ${(System.currentTimeMillis() - started) / 1000} s"
+        if (d % 10 == 0 || d == 1) Breadcrumbs.add(line)
+        report(line)
+    }
 }
 
 private suspend fun latestSeededSteps(client: HealthConnectClient): StepsRecord? {

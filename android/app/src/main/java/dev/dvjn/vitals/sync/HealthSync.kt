@@ -3,22 +3,13 @@ package dev.dvjn.vitals.sync
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
-import androidx.health.connect.client.changes.DeletionChange
-import androidx.health.connect.client.changes.UpsertionChange
-import androidx.health.connect.client.request.ChangesTokenRequest
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
 import dev.dvjn.vitals.api.BatchResult
-import dev.dvjn.vitals.api.DeletedRecord
-import dev.dvjn.vitals.api.UploadRecord
 import dev.dvjn.vitals.api.VitalsApi
+import dev.dvjn.vitals.auth.SignedOutException
+import dev.dvjn.vitals.diagnostics.Breadcrumbs
+import dev.dvjn.vitals.diagnostics.Reporter
 import dev.dvjn.vitals.health.BACKGROUND_PERMISSION
 import dev.dvjn.vitals.health.RECORD_TYPES
-import dev.dvjn.vitals.health.RecordType
-import dev.dvjn.vitals.health.batches
-import dev.dvjn.vitals.health.recordedAt
-import dev.dvjn.vitals.health.toUpload
-import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,11 +25,11 @@ sealed interface SyncOutcome {
 }
 
 /**
- * Sends Health Connect records to the server. A type's first run takes a
- * changes token, then reads its whole history in windows, newest first,
- * remembering how far it got; after that each run reads the type's changes,
- * upserts and deletions, from its token. A token is saved only once what it
- * covers has been sent, so a run that stops is picked up by the next.
+ * Sends Health Connect records to the server, each allowed type in turn (see
+ * [TypeSync]). A run never throws: whatever goes wrong, out of memory
+ * included, ends the run as [SyncOutcome.Failed], with its message and stack
+ * trace kept in the sync state for the Status screen. A type that fails
+ * doesn't stop the others.
  */
 class HealthSync(
     private val context: Context,
@@ -47,17 +38,35 @@ class HealthSync(
     private val now: () -> Instant = Instant::now,
 ) {
     private val running = Mutex()
-    private val _progress = MutableStateFlow<String?>(null)
-    val progress: StateFlow<String?> = _progress.asStateFlow()
+    private val _progress = MutableStateFlow<SyncProgress?>(null)
+    val progress: StateFlow<SyncProgress?> = _progress.asStateFlow()
 
     suspend fun run(background: Boolean): SyncOutcome {
         if (!running.tryLock()) return SyncOutcome.AlreadyRunning
         try {
+            _progress.value = SyncProgress("Starting")
             store.update { it.copy(lastRunAt = now().toString()) }
-            val outcome = runLocked(background)
+            Breadcrumbs.add("sync start, background=$background")
+            var trace: String? = null
+            val outcome = try {
+                runLocked(background) { trace = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SignedOutException) {
+                SyncOutcome.Failed(e.message ?: "Signed out.", retry = false)
+            } catch (e: Throwable) {
+                Reporter.error(e, "sync")
+                trace = e.stackTraceToString()
+                SyncOutcome.Failed(describe(e), retry = true)
+            }
+            Breadcrumbs.add("sync end: $outcome")
             store.update {
                 when (outcome) {
-                    is SyncOutcome.Failed -> it.copy(lastError = outcome.message)
+                    is SyncOutcome.Failed -> it.copy(
+                        lastError = outcome.message,
+                        lastErrorTrace = trace ?: it.lastErrorTrace,
+                        lastErrorAt = now().toString(),
+                    )
                     else -> it.copy(lastError = null, lastSuccessAt = now().toString())
                 }
             }
@@ -68,7 +77,7 @@ class HealthSync(
         }
     }
 
-    private suspend fun runLocked(background: Boolean): SyncOutcome {
+    private suspend fun runLocked(background: Boolean, onTrace: (String) -> Unit): SyncOutcome {
         if (HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
             return SyncOutcome.Failed("Health Connect isn't available. Install or update it.", retry = false)
         }
@@ -83,111 +92,37 @@ class HealthSync(
         val types = RECORD_TYPES.filter { it.readPermission in granted }
         if (types.isEmpty()) return SyncOutcome.Failed("No record types are allowed. Allow them under Health.", retry = false)
 
+        val sync = TypeSync(
+            source = HealthConnectSource(client),
+            sendBody = api::sendRecords,
+            store = store,
+            now = now,
+            onProgress = { _progress.value = it },
+        )
         var firstError: SyncOutcome.Failed? = null
         for (type in types) {
+            _progress.value = (_progress.value ?: SyncProgress("")).copy(label = type.label, reached = null)
             try {
-                syncType(client, type)
+                sync.sync(type)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                val failed = SyncOutcome.Failed("${type.label}: ${e.message ?: e::class.simpleName}", retry = true)
-                if (firstError == null) firstError = failed
+            } catch (e: SignedOutException) {
+                throw e
+            } catch (e: Throwable) {
+                Breadcrumbs.add("${type.kind} failed: $e")
+                Reporter.error(e, "sync ${type.kind}")
+                if (firstError == null) {
+                    firstError = SyncOutcome.Failed("${type.label}: ${describe(e)}", retry = true)
+                    onTrace(e.stackTraceToString())
+                }
             }
         }
         return firstError ?: SyncOutcome.Done
     }
 
-    private suspend fun syncType(client: HealthConnectClient, type: RecordType, again: Boolean = false) {
-        var st = store.kind(type.kind)
-        if (st.changesToken == null) {
-            if (st.pendingToken == null) {
-                val token = client.getChangesToken(ChangesTokenRequest(setOf(type.type)))
-                store.updateKind(type.kind) { it.copy(pendingToken = token, historyBefore = now().toString()) }
-                st = store.kind(type.kind)
-            }
-            readHistory(client, type, st)
-            store.updateKind(type.kind) {
-                it.copy(
-                    changesToken = it.pendingToken, pendingToken = null, historyBefore = null, historyFloor = null,
-                    lastSyncAt = now().toString(),
-                )
-            }
-        }
-
-        var token = store.kind(type.kind).changesToken!!
-        _progress.value = "Reading changes to ${type.label.lowercase()}"
-        while (true) {
-            val response = client.getChanges(token)
-            if (response.changesTokenExpired) {
-                check(!again) { "Health Connect refused a new changes token" }
-                store.updateKind(type.kind) {
-                    val last = it.lastSyncAt?.let(Instant::parse)
-                    it.copy(
-                        changesToken = null, pendingToken = null, historyBefore = null,
-                        historyFloor = last?.minus(Duration.ofDays(1))?.toString(),
-                    )
-                }
-                return syncType(client, type, again = true)
-            }
-            val records = response.changes.filterIsInstance<UpsertionChange>()
-                .mapNotNull { it.record.toUpload() }
-                .filter { it.kind == type.kind }
-            val deleted = response.changes.filterIsInstance<DeletionChange>().map { DeletedRecord(type.kind, it.recordId) }
-            send(type, records, deleted)
-            token = response.nextChangesToken
-            store.updateKind(type.kind) { it.copy(changesToken = token, lastSyncAt = now().toString()) }
-            if (!response.hasMore) break
-        }
-    }
-
-    private suspend fun readHistory(client: HealthConnectClient, type: RecordType, st: KindState) {
-        var end = Instant.parse(st.historyBefore!!)
-        val floor = st.historyFloor?.let(Instant::parse)
-            ?: oldest(client, type, end)?.also { f -> store.updateKind(type.kind) { it.copy(historyFloor = f.toString()) } }
-            ?: return
-        while (end.isAfter(floor)) {
-            val start = maxOf(end.minus(WINDOW), floor)
-            _progress.value = "Reading ${type.label.lowercase()} back to ${start.toString().take(10)}"
-            // Windows overlap by a day so a record across a boundary is read whichever way Health Connect filters intervals.
-            val records = readAll(client, type, TimeRangeFilter.between(start.minus(OVERLAP), end))
-            send(type, records, emptyList())
-            end = start
-            store.updateKind(type.kind) { it.copy(historyBefore = end.toString()) }
-        }
-    }
-
-    private suspend fun oldest(client: HealthConnectClient, type: RecordType, before: Instant): Instant? =
-        client.readRecords(ReadRecordsRequest(type.type, TimeRangeFilter.before(before), ascendingOrder = true, pageSize = 1))
-            .records.firstOrNull()?.recordedAt()
-
-    private suspend fun readAll(client: HealthConnectClient, type: RecordType, range: TimeRangeFilter): List<UploadRecord> {
-        val out = mutableListOf<UploadRecord>()
-        var page: String? = null
-        do {
-            val response = client.readRecords(ReadRecordsRequest(type.type, range, pageSize = PAGE_SIZE, pageToken = page))
-            response.records.mapNotNullTo(out) { it.toUpload() }
-            page = response.pageToken
-        } while (page != null)
-        return out
-    }
-
-    private suspend fun send(type: RecordType, records: List<UploadRecord>, deleted: List<DeletedRecord>) {
-        for (batch in batches(records, deleted)) {
-            val result = api.sendRecords(batch.body)
-            store.updateKind(type.kind) {
-                it.copy(
-                    recordsSent = it.recordsSent + batch.records,
-                    deletionsSent = it.deletionsSent + batch.deletions,
-                    result = it.result + result,
-                )
-            }
-        }
-    }
-
-    private companion object {
-        val WINDOW: Duration = Duration.ofDays(30)
-        val OVERLAP: Duration = Duration.ofDays(1)
-        const val PAGE_SIZE = 1000
+    private fun describe(e: Throwable): String = when (e) {
+        is OutOfMemoryError -> "Ran out of memory."
+        else -> e.message ?: e::class.java.simpleName
     }
 }
 

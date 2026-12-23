@@ -17,7 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 
 /** The app's long-lived parts, made once per process. */
-class AppContainer(private val context: Context) {
+class AppContainer(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val http = OkHttpClient.Builder()

@@ -18,10 +18,15 @@ class ApiException(val code: Int, message: String) : IOException(message)
 class VitalsApi(private val http: OkHttpClient, private val auth: Auth) {
 
     /** Sends one batch of Health Connect records and deletions. */
-    suspend fun sendRecords(body: String): BatchResult =
+    suspend fun sendRecords(body: ByteArray): BatchResult =
         send("/api/health-connect/records", body.toRequestBody(JSON)) {
             json.decodeFromString(BatchResult.serializer(), it)
         }
+
+    /** Sends a crash or diagnostic report (debug builds). */
+    suspend fun sendReport(body: String) {
+        send("/api/diagnostics", body.toRequestBody(JSON)) { }
+    }
 
     suspend fun connections(): List<Connection> =
         send("/api/connections", null) { json.decodeFromString(ConnectionList.serializer(), it).connections }

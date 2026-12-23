@@ -33,6 +33,9 @@ data class SyncState(
     val lastRunAt: String? = null,
     val lastSuccessAt: String? = null,
     val lastError: String? = null,
+    /** The last error's stack trace, to copy or share; kept until the next error. */
+    val lastErrorTrace: String? = null,
+    val lastErrorAt: String? = null,
 )
 
 /** The sync state, kept as JSON in the app's files and shown as it changes. */
