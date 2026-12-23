@@ -12,12 +12,15 @@ import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
-/** What a running sync is doing, for the Status screen. */
+/** What a running sync is doing, for the main screen and the notification. */
 data class SyncProgress(
     val label: String,
     /** How far back history has been sent, as a date, or null while reading changes. */
     val reached: String? = null,
     val sentThisRun: Long = 0,
+    /** Which of the run's record types this is, from 1, and how many the run has. */
+    val step: Int = 0,
+    val steps: Int = 0,
 )
 
 /**

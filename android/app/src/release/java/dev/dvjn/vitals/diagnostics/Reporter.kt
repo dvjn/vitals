@@ -9,4 +9,7 @@ object Reporter {
 
     @Suppress("UNUSED_PARAMETER")
     fun error(error: Throwable, where: String) = Unit
+
+    @Suppress("UNUSED_PARAMETER")
+    fun log(message: String, where: String) = Unit
 }

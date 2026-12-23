@@ -27,7 +27,7 @@ import dev.dvjn.vitals.ui.theme.LabelText
 import dev.dvjn.vitals.ui.theme.Meta
 import dev.dvjn.vitals.ui.theme.Vitals
 
-/** A labelled text field; its edge turns accent while focused, and its error shows under it. */
+/** A labelled text field; its edge darkens while focused, and its error shows under it. */
 @Composable
 fun TextInput(
     label: String,
@@ -57,10 +57,10 @@ fun TextInput(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 52.dp)
                         .background(c.card, ControlShape)
-                        .border(1.dp, if (focused) c.accent else if (error != null) c.danger else c.line, ControlShape)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .border(if (focused) 2.dp else 1.dp, if (focused) c.fg else if (error != null) c.danger else c.line, ControlShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) BodyText(placeholder, color = c.mute)

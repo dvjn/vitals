@@ -11,5 +11,6 @@ class VitalsApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         Reporter.install(container)
+        container.reportInterruptedSync()
     }
 }
