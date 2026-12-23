@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -69,7 +70,7 @@ fun App(container: AppContainer, ui: UiState) {
 
 /**
  * One main screen, the sync and its sources, with the rest a step behind it:
- * Health Connect's access, the last error and Settings. Moving between them
+ * Settings, Health Connect's permissions and the last error. Moving between them
  * is Material's shared axis, which the back gesture drives as it's made.
  */
 @Composable
@@ -77,7 +78,10 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val access = rememberAccess(container)
-    val back: () -> Unit = { nav.popBackStack(Route.HOME, inclusive = false) }
+    // One step back, and only from the screen on top, so a second tap during the transition doesn't pop Home.
+    val back: () -> Unit = {
+        if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) nav.popBackStack()
+    }
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
     val density = LocalDensity.current
@@ -91,7 +95,7 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
     ) {
         composable(Route.HOME) {
             HomeScreen(
-                container, ui, access, snackbar, serverUrl,
+                container, ui, access, snackbar,
                 onHealth = { open(Route.HEALTH) },
                 onError = { open(Route.ERROR) },
                 onSettings = { open(Route.SETTINGS) },
@@ -99,7 +103,9 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
         }
         composable(Route.HEALTH) { HealthScreen(access, back) }
         composable(Route.ERROR) { ErrorScreen(container, back) }
-        composable(Route.SETTINGS) { SettingsScreen(container, serverUrl, back) }
+        composable(Route.SETTINGS) {
+            SettingsScreen(container, access, serverUrl, back, onHealth = { open(Route.HEALTH) }, onError = { open(Route.ERROR) })
+        }
     }
 }
 

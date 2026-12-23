@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,12 +19,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.ui.theme.GroupCard
+import dev.dvjn.vitals.ui.theme.QuietButton
 import dev.dvjn.vitals.ui.theme.SectionTitle
 import dev.dvjn.vitals.ui.theme.groupItemColors
 import kotlinx.coroutines.launch
@@ -51,18 +52,18 @@ fun ErrorScreen(container: AppContainer, onBack: () -> Unit) {
                 headlineContent = { Text(state.lastError ?: trace.lineSequence().first()) },
             )
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("vitals error", trace))
                 // Android 13 and newer show their own note that something was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) scope.launch { snackbar.showSnackbar("Copied.") }
             }) { Text("Copy") }
-            OutlinedButton(onClick = {
+            QuietButton("Share", {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "vitals sync error")
                     .putExtra(Intent.EXTRA_TEXT, trace)
                 context.startActivity(Intent.createChooser(send, "Share the error"))
-            }) { Text("Share", color = scheme.onSurface) }
+            })
         }
         SectionTitle("Stack trace")
         GroupCard {
