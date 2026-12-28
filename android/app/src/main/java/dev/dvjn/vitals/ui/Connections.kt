@@ -1,5 +1,6 @@
 package dev.dvjn.vitals.ui
 
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.SnackbarHostState
@@ -18,7 +19,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.api.Connection
 import dev.dvjn.vitals.openInTab
-import dev.dvjn.vitals.ui.theme.QuietButton
 import dev.dvjn.vitals.ui.theme.StatusText
 import dev.dvjn.vitals.ui.theme.Tone
 import dev.dvjn.vitals.ui.theme.groupItemColors
@@ -71,7 +71,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
             colors = groupItemColors(),
             headlineContent = { Text("Connections") },
             supportingContent = { StatusText("Couldn't reach the server", Tone.Bad) },
-            trailingContent = { QuietButton("Retry", { refresh++ }) },
+            trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry") } },
         )
         else -> list.forEach { conn ->
             ConnectionItem(conn) {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -23,12 +24,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.ui.theme.GroupCard
-import dev.dvjn.vitals.ui.theme.QuietButton
 import dev.dvjn.vitals.ui.theme.SectionTitle
 import dev.dvjn.vitals.ui.theme.groupItemColors
 import kotlinx.coroutines.launch
@@ -54,7 +52,6 @@ fun SettingsScreen(
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     val state by container.syncState.state.collectAsState()
     var minutes by remember { mutableLongStateOf(container.syncMinutes) }
     var confirming by rememberSaveable { mutableStateOf(false) }
@@ -72,7 +69,6 @@ fun SettingsScreen(
                             SegmentedButton(
                                 selected = value == minutes,
                                 onClick = {
-                                    if (value != minutes) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     minutes = value
                                     container.syncMinutes = value
                                 },
@@ -125,13 +121,13 @@ fun SettingsScreen(
             title = { Text("Sign out?") },
             text = { Text("The app stops syncing and forgets what it has sent. Records on the server stay.") },
             confirmButton = {
-                QuietButton("Sign out", {
+                TextButton(onClick = {
                     confirming = false
                     signingOut = true
                     scope.launch { container.signOut() }
-                }, color = scheme.error)
+                }) { Text("Sign out") }
             },
-            dismissButton = { QuietButton("Cancel", { confirming = false }) },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
 }

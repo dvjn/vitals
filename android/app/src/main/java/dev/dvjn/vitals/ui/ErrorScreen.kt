@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.ui.theme.GroupCard
-import dev.dvjn.vitals.ui.theme.QuietButton
 import dev.dvjn.vitals.ui.theme.SectionTitle
 import dev.dvjn.vitals.ui.theme.groupItemColors
 import kotlinx.coroutines.launch
@@ -58,12 +58,12 @@ fun ErrorScreen(container: AppContainer, onBack: () -> Unit) {
                 // Android 13 and newer show their own note that something was copied.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) scope.launch { snackbar.showSnackbar("Copied.") }
             }) { Text("Copy") }
-            QuietButton("Share", {
+            TextButton(onClick = {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "vitals sync error")
                     .putExtra(Intent.EXTRA_TEXT, trace)
                 context.startActivity(Intent.createChooser(send, "Share the error"))
-            })
+            }) { Text("Share") }
         }
         SectionTitle("Stack trace")
         GroupCard {
