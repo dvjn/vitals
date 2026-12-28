@@ -1,0 +1,76 @@
+package dev.dvjn.vitals.ui
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import dev.dvjn.vitals.AppContainer
+import dev.dvjn.vitals.UiState
+import dev.dvjn.vitals.openInTab
+import kotlinx.coroutines.launch
+
+@Composable
+fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var server by rememberSaveable { mutableStateOf(container.auth.serverUrl ?: "") }
+    var starting by remember { mutableStateOf(false) }
+    val signingIn by ui.signingIn.collectAsState()
+    val signInError by ui.signInError.collectAsState()
+    val error = signInError ?: signedOutMessage
+
+    fun start() {
+        if (server.isBlank() || starting || signingIn) return
+        starting = true
+        ui.signInError.value = null
+        scope.launch {
+            try {
+                val url = container.auth.begin(server)
+                if (!openInTab(context, url)) ui.signInError.value = "No browser is installed. Install one to sign in."
+            } catch (e: Exception) {
+                ui.signInError.value = e.message ?: "The server couldn't be reached. Check the address."
+            } finally {
+                starting = false
+            }
+        }
+    }
+
+    Page("Vitals") {
+        Text("Sends this phone's Health Connect records to your vitals server.")
+        OutlinedTextField(
+            value = server,
+            onValueChange = { server = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Server") },
+            placeholder = { Text("vitals.example.com") },
+            supportingText = error?.let { { Text(it) } },
+            isError = error != null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onGo = { start() }),
+        )
+        Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn) {
+            Text(
+                when {
+                    signingIn -> "Signing in…"
+                    starting -> "Finding server…"
+                    else -> "Sign in"
+                },
+            )
+        }
+    }
+}
