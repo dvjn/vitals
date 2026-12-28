@@ -11,7 +11,7 @@ export function CopyValue({ caption, label, value }: { caption?: string; label: 
         return () => clearTimeout(timer);
     }, [copied]);
     const box = (
-        <div className="flex h-control min-w-0 items-center gap-1 rounded-control bg-soft pr-1 pl-3">
+        <div className="flex h-control min-w-0 items-center gap-1 bg-soft pr-1 pl-3">
             <code className="min-w-0 flex-1 truncate font-mono select-all" title={value}>
                 {value}
             </code>

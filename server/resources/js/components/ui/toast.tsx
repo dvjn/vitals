@@ -10,7 +10,7 @@ export function Toaster() {
         <ToastRegion className="fixed right-4 bottom-4 left-4 z-50 ml-auto flex max-w-96 flex-col gap-2">
             {() => (
                 <Toast
-                    className={`flex items-start gap-3 rounded-card border-l-4 border-accent bg-card px-4 py-3 shadow-popup data-[type=error]:border-danger ${fade}`}
+                    className={`flex items-start gap-3 border-l-4 border-accent bg-card px-4 py-3 shadow-popup data-[type=error]:border-danger ${fade}`}
                 >
                     <div className="flex flex-1 flex-col gap-0.5">
                         <ToastTitle className="font-display text-lg font-bold uppercase italic" />

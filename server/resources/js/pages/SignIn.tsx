@@ -98,7 +98,7 @@ function PasswordStep({ email }: { email: string }) {
                 if (!form.processing) form.post('/login', { onFinish: () => form.reset('password') });
             }}
         >
-            <div className="flex min-w-0 items-center gap-3 rounded-control bg-card px-3 py-2">
+            <div className="flex min-w-0 items-center gap-3 bg-card px-3 py-2">
                 <span className="min-w-0 flex-1 truncate font-semibold">{email}</span>
                 <Link href="/login" className="type-label hover:text-fg">
                     Change

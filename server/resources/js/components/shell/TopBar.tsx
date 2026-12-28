@@ -13,7 +13,7 @@ interface Tab {
 }
 
 /**
- * The top of every signed-in page: the app's mark, its places as slanted tabs
+ * The top of every signed-in page: the app's mark, its places as tabs
  * (Home, Account, and Admin for instance admins), and the person's menu. Below
  * `md` the tabs take a row of their own under the mark, sharing it equally; below
  * `sm` they drop their icons.
@@ -29,7 +29,7 @@ export function TopBar() {
     ];
     return (
         <header className="flex min-h-bar flex-wrap items-center gap-x-6 border-b-2 border-fg">
-            <Link href="/" className={`rounded-control ${buttonRing}`}>
+            <Link href="/" className={buttonRing}>
                 <Brand name={name} />
             </Link>
             <nav
@@ -41,12 +41,10 @@ export function TopBar() {
                         key={t.href}
                         href={t.href}
                         aria-current={t.current ? 'page' : undefined}
-                        className={`slant flex h-control min-w-0 flex-1 items-center justify-center rounded-sm px-2 type-display text-base sm:flex-none sm:px-4 sm:text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
+                        className={`flex h-control min-w-0 flex-1 items-center justify-center gap-1.5 px-2 type-display text-base sm:flex-none sm:px-4 sm:text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
                     >
-                        <span className="unslant inline-flex items-center gap-1.5">
-                            <t.icon size={16} aria-hidden="true" className="max-sm:hidden" />
-                            {t.label}
-                        </span>
+                        <t.icon size={16} aria-hidden="true" className="max-sm:hidden" />
+                        {t.label}
                     </Link>
                 ))}
             </nav>
@@ -71,9 +69,9 @@ function UserMenu() {
                     <button
                         type="button"
                         aria-label={`${user.name}, account menu`}
-                        className={`flex h-control cursor-pointer items-center gap-2 rounded-control pr-2 pl-1 hover:bg-soft data-open:bg-soft ${buttonRing}`}
+                        className={`flex h-control cursor-pointer items-center gap-2 pr-2 hover:bg-soft data-open:bg-soft ${buttonRing}`}
                     >
-                        <span className="grid size-8 place-items-center rounded-control bg-soft type-display text-base">
+                        <span className="grid size-control place-items-center bg-soft type-display text-base">
                             {initials || '?'}
                         </span>
                         <span className="max-w-40 truncate font-semibold max-sm:hidden">{user.name}</span>
