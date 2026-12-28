@@ -17,11 +17,4 @@ class FormatTest {
         assertEquals("1 record", formatCount(1, "record"))
         assertEquals("0 records", formatCount(0, "record"))
     }
-
-    @Test
-    fun `an interval reads as a phrase`() {
-        assertEquals("every 15 minutes", intervalPhrase(15))
-        assertEquals("every hour", intervalPhrase(60))
-        assertEquals("every 6 hours", intervalPhrase(360))
-    }
 }

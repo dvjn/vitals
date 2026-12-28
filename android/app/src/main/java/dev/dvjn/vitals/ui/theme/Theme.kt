@@ -1,28 +1,21 @@
 package dev.dvjn.vitals.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 
 private val Ink = Color(0xFF0A0B0D)
 private val Volt = Color(0xFFC6F000)
 private val VoltBright = Color(0xFFD4FF3A)
 private val VoltText = Color(0xFF4A6400)
 
-/**
- * The web app's colours as Material roles. Volt is `primary`, with near-black
- * on it, and fills the status card as `primaryContainer`; the tonal roles are
- * volt's quiet side; surfaces are the web's neutrals, cards a step off the
- * background.
- */
+/** The web app's colours as Material roles; volt can't be read on the pale background, so there `primary` is its dark green. */
 private val Light = lightColorScheme(
-    primary = Volt,
-    onPrimary = Ink,
+    primary = VoltText,
+    onPrimary = Color.White,
     primaryContainer = Volt,
     onPrimaryContainer = Ink,
     inversePrimary = VoltBright,
@@ -97,12 +90,6 @@ private val Dark = darkColorScheme(
     surfaceContainerHigh = Color(0xFF1F2228),
     surfaceContainerHighest = Color(0xFF262930),
 )
-
-/**
- * Volt as text or a thin line on a surface: volt itself in the dark, and in
- * the light, where volt can't be read on the pale background, its dark green.
- */
-val ColorScheme.accent: Color get() = if (surface.luminance() > 0.5f) VoltText else primary
 
 @Composable
 fun VitalsTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

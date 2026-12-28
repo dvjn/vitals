@@ -8,12 +8,12 @@ A Kotlin and Jetpack Compose app (`dev.dvjn.vitals`) that signs in to a vitals s
 - **History.** The first sync sends every record of the types in `health/RecordTypes.kt`, a week at a time, newest first, all types within a week. Records are read in pages and sent in batches capped by count and bytes, so only a page and a batch are in memory. Each type saves how far back it got after every batch, and a sync that stops resumes there.
 - **Changes.** A type whose history is sent reads its upserts and deletions from a Health Connect changes token, taken before its history began and saved only after what it covers has been sent. When a token expires, history is sent again from a day before the last sync.
 - **When it syncs.** Under WorkManager: every 15 minutes, hour or six hours, on Sync now, and when access is granted. A sync the person asked for, or one with history to send, runs as a `dataSync` foreground service with a progress notification where Android allows it. A phone that restricts the app's battery use stops syncs in the background; setting it to Unrestricted lets them finish.
-- **Failures.** Health Connect's rate limit is waited out, and failed requests are retried. A type that fails doesn't stop the others. Home says the sync failed, and Last error shows the stack trace to copy or share.
+- **Failures.** Health Connect's rate limit is waited out, and failed requests are retried. A type that fails doesn't stop the others. Home says the sync failed, and Last error shows the stack trace to share.
 - **Connections.** Connect opens the provider's `link_url` in a Custom Tab, which returns to `dev.dvjn.vitals:/connections`.
 
 Debug builds also send crashes, caught errors and interrupted syncs to the server's `POST /api/diagnostics`, with the device, the latest sync steps and the app's Logcat tail. Release builds send none.
 
-The screens are stock Material 3 in the web app's colours.
+The pages are stock Material 3 components in the web app's colours. Each is its own activity, so Android draws the transitions and the back gesture.
 
 ## Build
 
@@ -25,4 +25,4 @@ Needs a JDK 21 (the root `mise.toml` installs one) and the Android SDK, at `ANDR
 
 ## Install
 
-Open the APK on the phone, or `adb install -r app-debug.apk`. Sign in and choose Allow access, including past data and background access; the first sync starts by itself.
+Open the APK on the phone, or `adb install -r app-debug.apk`. Sign in, tap Health Connect and allow access, including past data and background access; the first sync starts by itself.

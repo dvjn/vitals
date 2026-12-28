@@ -8,14 +8,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import dev.dvjn.vitals.auth.AuthState
-import dev.dvjn.vitals.ui.App
-import dev.dvjn.vitals.ui.ConnectionReturn
-import dev.dvjn.vitals.ui.UiState
+import dev.dvjn.vitals.ui.HomeScreen
+import dev.dvjn.vitals.ui.SignInScreen
 import dev.dvjn.vitals.ui.theme.VitalsTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+
+/** Where linking a provider in the Custom Tab ended: `dev.dvjn.vitals:/connections?provider=&result=`. */
+data class ConnectionReturn(val provider: String, val result: String)
+
+/** What came back through redirects, for the pages to show. */
+class UiState {
+    val signingIn = MutableStateFlow(false)
+    val signInError = MutableStateFlow<String?>(null)
+    val connectionReturn = MutableStateFlow<ConnectionReturn?>(null)
+}
 
 class MainActivity : ComponentActivity() {
     private val ui = UiState()
@@ -25,7 +37,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as VitalsApp).container
         if (container.auth.state.value is AuthState.SignedIn) container.scheduleSync()
-        setContent { VitalsTheme { App(container, ui) } }
+        setContent {
+            val auth by container.auth.state.collectAsState()
+            VitalsTheme {
+                when (val a = auth) {
+                    is AuthState.SignedOut -> SignInScreen(container, ui, a.message)
+                    is AuthState.SignedIn -> HomeScreen(
+                        container, ui,
+                        onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                        onError = { startActivity(Intent(this, ErrorActivity::class.java)) },
+                    )
+                }
+            }
+        }
         if (savedInstanceState == null) handle(intent)
     }
 
