@@ -56,7 +56,7 @@ Interactive components (popups, menus, listboxes, dialogs, keyboard navigation) 
 
 ## UI Conventions
 
-- Look: bold and sporty. Barlow for body text; Barlow Condensed in italic capitals (`type-display`) for headings, tabs, buttons and headline numbers, and in spaced capitals (`type-label`) for labels and table heads. Near-black and white surfaces with volt (`accent`) as the one loud colour.
+- Look: bold and sporty. Barlow for body text; Barlow Condensed in italic capitals (`type-display`) for headings, tabs, buttons and headline numbers, and in spaced capitals (`type-label`) for labels and table heads. Both are bundled from `@fontsource`, so pages load nothing from other hosts; a new weight needs its import in `resources/css/app.css`. Near-black and white surfaces with volt (`accent`) as the one loud colour.
 - Shapes: every corner is square; only true circles are round. The card that leads a page has its bottom-right corner cut (`cut-corner`). Content sits on `card` surfaces (`card` in `components/ui/styles.ts`) over `bg`, separated by small gaps rather than borders.
 - Sizes: `h-row` (36px) for nav, menu and list rows; `h-control` (40px) for buttons, inputs and tabs; `h-bar` (56px) for the top bar and dialog headers. Otherwise standard Tailwind steps; no bracketed pixel values.
 - One 16px gutter (`px-4`). Layouts work at phone width with no horizontal page scroll.
