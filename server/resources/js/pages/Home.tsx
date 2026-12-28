@@ -43,7 +43,7 @@ export default function Home({ empty, timezone, highlights, recent }: Props) {
                             Import a Strava archive, activity files or a Google Takeout to fill the warehouse.
                         </p>
                         <Link href="/imports" className={buttonClass('primary')}>
-                            <span className="unslant">Go to Imports</span>
+                            Go to Imports
                         </Link>
                     </section>
                 </div>
@@ -137,7 +137,7 @@ function Recent({ activities }: { activities: Activity[] }) {
                                 </span>
                                 <span className="min-w-0 flex-1">
                                     <span className="flex items-center gap-2">
-                                        <span className={`size-2 flex-none slant ${kindFill[a.kind]}`} />
+                                        <span className={`size-2 flex-none ${kindFill[a.kind]}`} />
                                         <span className="truncate font-semibold">{a.name}</span>
                                     </span>
                                     <span className="block truncate text-meta text-mute capitalize">

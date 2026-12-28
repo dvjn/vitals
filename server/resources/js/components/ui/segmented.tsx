@@ -18,9 +18,9 @@ export function Segmented<T extends string>({
         <SegmentedControl
             value={value}
             onValueChange={(next) => next && onChange(next as T)}
-            className="relative isolate flex w-full rounded-control bg-soft px-2 py-1 md:inline-flex md:w-auto"
+            className="relative isolate flex w-full rounded-control bg-soft p-1 md:inline-flex md:w-auto"
         >
-            <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) slant rounded-sm bg-accent transition-all duration-200 not-data-visible:hidden data-[activation-direction=none]:transition-none motion-reduce:transition-none" />
+            <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-sm bg-accent transition-all duration-200 not-data-visible:hidden data-[activation-direction=none]:transition-none motion-reduce:transition-none" />
             {options.map((o) => (
                 <SegmentedControlItem
                     key={o.value}

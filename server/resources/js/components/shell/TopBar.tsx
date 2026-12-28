@@ -23,12 +23,10 @@ export function TopBar() {
                 <Link
                     href="/imports"
                     aria-current={path.startsWith('/imports') ? 'page' : undefined}
-                    className={`${buttonClass('primary')} px-4 sm:px-5`}
+                    className={buttonClass('primary')}
                 >
-                    <span className="unslant inline-flex items-center gap-1.5">
-                        <Upload size={16} aria-hidden="true" />
-                        Import
-                    </span>
+                    <Upload size={16} aria-hidden="true" />
+                    Import
                 </Link>
             </nav>
             <UserMenu path={path} />

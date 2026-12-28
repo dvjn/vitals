@@ -5,7 +5,7 @@ import { buttonRing } from './styles';
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 const looks: Record<Variant, string> = {
-    primary: 'slant rounded-sm border-accent bg-accent px-6 text-on-accent hover:brightness-105',
+    primary: 'rounded-control border-accent bg-accent px-4 text-on-accent hover:brightness-105',
     secondary: 'rounded-control border-line bg-transparent px-4 text-fg hover:bg-soft',
     ghost: 'rounded-control border-transparent bg-transparent px-3 text-mute hover:bg-soft hover:text-fg',
     danger: 'rounded-control border-line bg-transparent px-4 text-danger hover:bg-soft',
@@ -23,11 +23,9 @@ type ButtonProps = Omit<ComponentProps<typeof BaseButton>, 'className'> & {
 export function Button({ variant = 'secondary', hint, className = '', children, ...rest }: ButtonProps) {
     return (
         <BaseButton className={`${buttonClass(variant)} ${className}`} {...rest}>
-            <span className={`inline-flex items-center gap-1.5 ${variant === 'primary' ? 'unslant' : ''}`}>
-                {children as ReactNode}
-            </span>
+            <span className="inline-flex items-center gap-1.5">{children as ReactNode}</span>
             {hint && (
-                <span className={`inline-flex max-md:hidden ${variant === 'primary' ? 'unslant' : ''}`}>
+                <span className="inline-flex max-md:hidden">
                     <Kbd onAccent={variant === 'primary'}>{hint}</Kbd>
                 </span>
             )}
