@@ -24,9 +24,9 @@ The app is a companion to the server: it shows whether the phone's records are g
 - **Health Connect**: whether the record types, past data and background reads are allowed, with Allow access and a way into Health Connect's own settings.
 - **Last error**: the message and stack trace, to copy or share.
 
-The screens are Material 3 components at their own sizes: a large top app bar that collapses on scroll, cards, list items, buttons, a segmented button, a progress bar, a dialog and snackbars. Each screen has one filled button, its main action; the rest are tonal or text buttons. The screens behind Home open and close along Material's shared axis, and the back gesture drives the way back as it's made. Screens draw edge to edge and follow the system's light or dark theme and font size.
+The screens are Material 3 components at their own sizes: a large top app bar that collapses on scroll, cards, list items, buttons, a segmented button, a progress bar, a dialog and snackbars. Each screen has one filled button, its main action; the rest are tonal or text buttons. The screens behind Home slide in and back out, and the back gesture drives the slide as it's made. Screens draw edge to edge and follow the system's light or dark theme and font size.
 
-What makes it the web app's sibling is the theme: volt as the primary colour with near-black on it, filling the status card; the web's neutrals as surfaces, near-black in the dark; Barlow Condensed bold italic for the app bar's title and the status card's headline and Barlow for the rest; the triangle beside the title; and the lean of the web's buttons as the shape of each screen's filled button.
+The theme is the web app's colours: volt as the primary colour with near-black on it, filling the status card, and the web's neutrals as surfaces, near-black in the dark.
 
 Debug builds add a Debug card to Settings that writes synthetic records to Health Connect as the app (a few days, or two years of dense watch-like history), and changes or deletes the latest steps record, for testing the sync on an emulator. They also send crash and diagnostic reports to the server's `POST /api/diagnostics`: a crash is written to a file and sent on the next launch, an error the sync caught is sent at once, and a sync that stopped without an error is sent as a `log` (the system stopped its work, with the stop reason; or its process died, with Android's exit reason, sent on the next launch), each with the app, device and Health Connect versions, the stack trace, the latest steps the sync took and the app's Logcat tail. Release builds send none.
 
@@ -43,5 +43,3 @@ From the repository root:
 ## Install
 
 Sideload the APK (`adb install -r app-debug.apk`, or open it on the phone). On Android 13 and older, install Health Connect from the Play Store first; Android 14 and newer have it built in. Then sign in and Allow Access (including past data and background access); the first sync starts by itself.
-
-The fonts in `app/src/main/res/font` are Barlow and Barlow Condensed, under the SIL Open Font License.

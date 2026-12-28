@@ -33,7 +33,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.openInTab
-import dev.dvjn.vitals.ui.theme.Mark
 import dev.dvjn.vitals.ui.theme.accent
 import kotlinx.coroutines.launch
 
@@ -67,8 +66,6 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
     // Centred while it fits; scrolls above the keyboard and under large fonts when it doesn't.
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Mark(size = 56.dp)
-            Spacer(Modifier.height(16.dp))
             Text("Vitals", style = MaterialTheme.typography.displayMedium)
             Text(
                 "Sends this phone's Health Connect records to your vitals server.",
