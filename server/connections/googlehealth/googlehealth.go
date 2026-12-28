@@ -98,6 +98,8 @@ type api struct {
 	pace    time.Duration
 	backoff time.Duration
 	last    time.Time
+	// stop, when set, ends a sync's waits and further requests once closed.
+	stop <-chan struct{}
 }
 
 func newAPI(ctx context.Context, tokens *connections.Tokens) *api {
@@ -157,7 +159,7 @@ func (a *api) get(ctx context.Context, path string, query url.Values, into any) 
 			}
 			continue
 		case slices.Contains([]int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, res.Status) && attempt+1 < attempts:
-			if err := sleep(ctx, a.retryAfter(res, attempt)); err != nil {
+			if err := a.sleep(ctx, a.retryAfter(res, attempt)); err != nil {
 				return err
 			}
 			continue
@@ -196,7 +198,7 @@ func (a *api) retryAfter(res *httpclient.Response, attempt int) time.Duration {
 func (a *api) wait(ctx context.Context) error {
 	now := date.Now(ctx)
 	if next := a.last.Add(a.pace); next.After(now) {
-		if err := sleep(ctx, next.Sub(now)); err != nil {
+		if err := a.sleep(ctx, next.Sub(now)); err != nil {
 			return err
 		}
 	}
@@ -204,12 +206,14 @@ func (a *api) wait(ctx context.Context) error {
 	return nil
 }
 
-func sleep(ctx context.Context, d time.Duration) error {
+func (a *api) sleep(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-a.stop:
+		return connections.ErrStopped
 	case <-timer.C:
 		return nil
 	}

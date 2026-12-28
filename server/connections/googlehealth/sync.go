@@ -2,6 +2,7 @@ package googlehealth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 
 	"app/actions"
 	"app/connections"
+	"app/stopping"
 )
 
 // How a data type's points are placed in time, which decides how a list
@@ -103,9 +105,10 @@ type cursor struct {
 
 // Sync reads the trailing days of each granted data type, then goes on
 // reading their history, window by window back from where the last run
-// stopped, until the run's deadline.
+// stopped, until the run's deadline or until its worker is told to stop.
 func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 	a := newAPI(ctx, run.Tokens)
+	a.stop = stopping.Done(ctx)
 	granted := strings.Fields(run.Connection.Scopes)
 	now := date.Now(ctx)
 	var types []dataType
@@ -115,16 +118,16 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 		}
 	}
 
-	var failed []failure
+	var failed []string
 	// fail keeps a data type's failure and goes on with the others, unless
 	// the failure stops them all.
 	fail := func(t dataType, err error) error {
 		if errors.Is(err, connections.ErrNotLinked) || errors.Is(err, connections.ErrRelink) ||
-			errors.Is(err, connections.ErrNotEnabled) || ctx.Err() != nil {
+			errors.Is(err, connections.ErrNotEnabled) || errors.Is(err, connections.ErrStopped) || ctx.Err() != nil {
 			return err
 		}
 		slog.WarnContext(ctx, "google health data type not synced", "connection", run.Connection.ID, "data_type", t.Name, "error", err)
-		failed = append(failed, failure{t, err})
+		failed = append(failed, label(t))
 		return nil
 	}
 
@@ -174,51 +177,32 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 	case 0:
 		return more, nil
 	case len(types):
-		return false, errors.New(describe(failed))
+		return false, errors.New("no data type could be read")
 	}
 	// A failed type waits for the next sync rather than asking for a run of
 	// its own, so one the API always refuses doesn't keep runs coming.
-	return more, &connections.Incomplete{Message: "Some data didn't sync: " + describe(failed)}
+	return more, &connections.Incomplete{Missing: failed}
 }
 
-// failure is a data type a run couldn't read, and why.
-type failure struct {
-	Type dataType
-	Err  error
+// labels name the data types whose own name doesn't read as words.
+var labels = map[string]string{
+	"active-energy-burned":                "active calories",
+	"time-in-heart-rate-zone":             "time in heart rate zones",
+	"sedentary-period":                    "sedentary time",
+	"swim-lengths-data":                   "swim lengths",
+	"vo2-max":                             "VO2 max",
+	"run-vo2-max":                         "running VO2 max",
+	"daily-vo2-max":                       "daily VO2 max",
+	"oxygen-saturation":                   "blood oxygen",
+	"daily-oxygen-saturation":             "daily blood oxygen",
+	"respiratory-rate-sleep-summary":      "breathing rate in sleep",
+	"daily-respiratory-rate":              "daily breathing rate",
+	"daily-sleep-temperature-derivations": "sleep temperature",
 }
 
-// longestReason is how much of a reason the person is shown.
-const longestReason = 200
-
-// describe names the data types that failed, those with the same reason
-// together, each reason once.
-func describe(failed []failure) string {
-	var reasons []string
-	names := map[string][]string{}
-	for _, f := range failed {
-		reason := f.Err.Error()
-		if r, ok := errors.AsType[*refusal](f.Err); ok {
-			reason = fmt.Sprintf("Google Health answered %d, %s", r.Status, r.Message)
-		}
-		// A reason that quotes its own data type is the same reason for all.
-		for _, name := range []string{Kind(f.Type.Name), f.Type.Name, f.Type.Field} {
-			if strings.ContainsAny(name, "_-") || name != strings.ToLower(name) {
-				reason = strings.ReplaceAll(reason, name, "…")
-			}
-		}
-		if r := []rune(reason); len(r) > longestReason {
-			reason = string(r[:longestReason]) + "…"
-		}
-		if _, seen := names[reason]; !seen {
-			reasons = append(reasons, reason)
-		}
-		names[reason] = append(names[reason], strings.ReplaceAll(f.Type.Name, "-", " "))
-	}
-	parts := make([]string, len(reasons))
-	for i, reason := range reasons {
-		parts[i] = strings.Join(names[reason], ", ") + " (" + reason + ")"
-	}
-	return strings.Join(parts, "; ")
+// label is the data type's name in words for people.
+func label(t dataType) string {
+	return cmp.Or(labels[t.Name], strings.ReplaceAll(t.Name, "-", " "))
 }
 
 // backfill reads the window of history before the cursor, then moves the
@@ -282,6 +266,11 @@ func (a *api) read(ctx context.Context, run *connections.Run, t dataType, from, 
 
 func (a *api) list(ctx context.Context, t dataType, query url.Values) (page, error) {
 	var p page
+	select {
+	case <-a.stop:
+		return p, connections.ErrStopped
+	default:
+	}
 	err := a.get(ctx, "/v4/users/me/dataTypes/"+t.Name+"/dataPoints", query, &p)
 	return p, err
 }

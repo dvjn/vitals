@@ -23,9 +23,10 @@ type SyncConnection struct {
 func (SyncConnection) JobName() string { return "connections.sync" }
 
 // A run stops reading history after ten minutes; the rest is the time a
-// last request and its backoff may take.
+// last request and its backoff may take. Another attempt goes on when the
+// worker was killed.
 func (SyncConnection) JobOptions() queue.Options {
-	return queue.Options{Timeout: 20 * time.Minute}
+	return queue.Options{Timeout: 20 * time.Minute, Tries: 3, Backoff: []time.Duration{time.Minute}}
 }
 
 func (j SyncConnection) Handle(ctx context.Context) error {

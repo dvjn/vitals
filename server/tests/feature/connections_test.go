@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,11 +15,14 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queuetest"
 
+	"app/connections"
+	"app/connections/providers"
 	"app/database/factories"
 	"app/dev/mockgooglehealth"
 	"app/jobs"
 	"app/models"
 	"app/services"
+	"app/stopping"
 	"app/tests"
 )
 
@@ -353,8 +357,7 @@ func TestARefusedDataTypeHoldsUpNoOther(t *testing.T) {
 
 	linkGoogle(t, client.ActingAs(&user), "")
 	conn := connectionOf(t, client, user.ID)
-	want := "Some data didn't sync: steps (Google Health answered 403, Refused steps.); " +
-		"daily vo2 max, heart rate (Google Health answered 400, Refused ….)"
+	want := "Steps, daily VO2 max and heart rate couldn't sync. They'll be tried again at the next sync."
 	if conn.Status != models.ConnectionConnected || conn.LastSyncAt == nil || conn.LastError == nil || *conn.LastError != want {
 		t.Fatalf("connection = %+v, last error %v", conn, conn.LastError)
 	}
@@ -376,6 +379,94 @@ func TestARefusedDataTypeHoldsUpNoOther(t *testing.T) {
 	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
 	client.AssertDatabaseHas("connections", db.Values{"user_id": user.ID, "last_error": nil})
 	client.AssertDatabaseCount("raw_records", 9)
+}
+
+func TestWhatTheProviderAnswersNeverReachesThePerson(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	browser := client.ActingAs(&user)
+	seedGoogle(google, client.Now())
+	linkGoogle(t, browser, "")
+
+	for refused, want := range map[int]string{
+		1:                               "Active calories couldn't sync. They'll be tried again at the next sync.",
+		2:                               "Active calories and altitude couldn't sync. They'll be tried again at the next sync.",
+		5:                               "Active calories, altitude and 3 more couldn't sync. They'll be tried again at the next sync.",
+		len(mockgooglehealth.DataTypes): "Google Health couldn't sync. It'll be tried again within 3 hours, or use Sync Now.",
+	} {
+		names := []string{"active-energy-burned", "altitude", "exercise", "heart-rate", "sleep"}
+		if refused > len(names) {
+			names = slices.Collect(maps.Keys(mockgooglehealth.DataTypes))
+		}
+		google.Mu.Lock()
+		clear(google.Refuse)
+		for _, name := range names[:refused] {
+			google.Refuse[name] = http.StatusBadRequest
+		}
+		google.Mu.Unlock()
+		client.Attempt(jobs.SyncConnection{ConnectionID: connectionOf(t, client, user.ID).ID}).AssertSucceeded()
+
+		page := browser.Get("/account/connections").AssertOK()
+		page.AssertProp("connections.0.last_error", want)
+		for _, raw := range []string{"400", "/v4/", "Refused", "active-energy-burned", "heart_rate"} {
+			page.AssertDontSee(raw)
+		}
+	}
+}
+
+func TestASyncToldToStopLeavesTheRestToTheNext(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	seedGoogle(google, client.Now())
+	google.Linked = false
+	linkGoogle(t, client.ActingAs(&user), "")
+	google.Linked = true
+	conn := connectionOf(t, client, user.ID)
+	stop := make(chan struct{})
+	google.Before = func(requested string) {
+		// The first history request, after every type's latest days.
+		if strings.HasSuffix(requested, "/steps/dataPoints") && google.Requests[requested] == 2 {
+			close(stop)
+		}
+	}
+
+	more, err := connections.Sync(stopping.With(client.Context(), stop), providers.Find("google_health"), conn.ID)
+	if err != nil || !more {
+		t.Fatalf("more = %v, %v; want more", more, err)
+	}
+	conn = connectionOf(t, client, user.ID)
+	if conn.SyncStartedAt != nil || conn.LastError != nil {
+		t.Fatalf("connection = %+v, want it free for the next run", conn)
+	}
+	google.Mu.Lock()
+	google.Before = nil
+	google.Mu.Unlock()
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	client.AssertDatabaseCount("raw_records", 9)
+}
+
+func TestASyncWhoseWorkerWasKilledIsTakenOver(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	seedGoogle(google, client.Now())
+	linkGoogle(t, client.ActingAs(&user), "")
+	conn := connectionOf(t, client, user.ID)
+	claimed := func(ago time.Duration) {
+		t.Helper()
+		if err := model.Update(client.Context(), &conn, db.Values{"sync_started_at": client.Now().Add(-ago), "last_sync_at": nil}); err != nil {
+			t.Fatal(err)
+		}
+		client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	}
+
+	claimed(40 * time.Second)
+	if conn := connectionOf(t, client, user.ID); conn.LastSyncAt != nil {
+		t.Error("a connection another run holds was synced")
+	}
+	claimed(46 * time.Second)
+	if conn := connectionOf(t, client, user.ID); conn.LastSyncAt == nil || conn.SyncStartedAt != nil {
+		t.Errorf("connection = %+v, want it synced", conn)
+	}
 }
 
 func TestAnExpiredAccessTokenIsRefreshed(t *testing.T) {

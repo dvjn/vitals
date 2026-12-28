@@ -138,7 +138,10 @@ export default function Connections({
                                 </tr>
                                 {c.last_error && (
                                     <tr className="border-b border-line">
-                                        <td colSpan={head.length} className="pb-2 text-danger">
+                                        <td
+                                            colSpan={head.length}
+                                            className={`pb-2 ${c.status === 'connected' ? 'text-mute' : 'text-danger'}`}
+                                        >
                                             {c.last_error}
                                         </td>
                                     </tr>

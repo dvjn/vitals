@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
+	"go.laravel.com/str"
 	"golang.org/x/oauth2"
 
 	"app/actions"
@@ -52,11 +55,34 @@ var ErrNotLinked = errors.New("connections: the account isn't linked at the prov
 // there hasn't its API enabled. Whoever runs the server can put it right.
 var ErrNotEnabled = errors.New("connections: the provider's API isn't enabled for this server")
 
-// Incomplete is a sync that read some of the person's data and not the rest.
-// Its message says what's missing and why, in words for them.
-type Incomplete struct{ Message string }
+// ErrStopped is a sync that stopped partway because its worker was told to
+// stop; the next run goes on from there.
+var ErrStopped = errors.New("connections: the worker was told to stop")
 
-func (e *Incomplete) Error() string { return e.Message }
+// Incomplete is a sync that read some of the person's data and not the rest,
+// which it names in words for them.
+type Incomplete struct{ Missing []string }
+
+func (e *Incomplete) Error() string {
+	return "connections: couldn't sync " + strings.Join(e.Missing, ", ")
+}
+
+// message is the error in words for the person.
+func (e *Incomplete) message() string {
+	n := len(e.Missing)
+	names, again := e.Missing[0], "They'll"
+	switch {
+	case n == 1 && !strings.HasSuffix(names, "s"):
+		again = "It'll"
+	case n == 2:
+		names += " and " + e.Missing[1]
+	case n == 3:
+		names += ", " + e.Missing[1] + " and " + e.Missing[2]
+	case n > 3:
+		names += fmt.Sprintf(", %s and %d more", e.Missing[1], n-2)
+	}
+	return str.UpperFirst(names) + " couldn't sync. " + again + " be tried again at the next sync."
+}
 
 // ErrRelink is a provider refusing the connection's refresh token.
 var ErrRelink = errors.New("connections: the provider refused the saved sign-in")
@@ -255,12 +281,41 @@ func (r *Run) Store(ctx context.Context, records []actions.RawInput) (actions.Ra
 	return actions.StoreRawRecords(ctx, r.Connection.UserID, r.Connection.Provider, records)
 }
 
-// A claim older than a run's longest time is left from a worker that
-// stopped, and another run may take it.
+// A run holds its connection by renewing its claim (sync_started_at) every
+// claimBeat. A claim older than staleClaim is left from a worker that was
+// killed, and another run may take it: by then the worker's job is about to
+// run again, as its own reservation lapses after queue.Lease.
 const (
 	runTime    = 10 * time.Minute
-	staleClaim = 30 * time.Minute
+	claimBeat  = queue.Heartbeat
+	staleClaim = queue.Lease - claimBeat
 )
+
+// hold renews the run's claim on the connection until release is called.
+func hold(ctx context.Context, connectionID int64) (release func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		beat := time.NewTicker(claimBeat)
+		defer beat.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-beat.C:
+				_, err := db.Exec(ctx, "update connections set sync_started_at = ? where id = ?", date.Now(ctx), connectionID)
+				if err != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "a connection's claim couldn't be renewed", "connection", connectionID, "error", err)
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
 
 // Syncing is whether a run holds the connection.
 func Syncing(ctx context.Context, conn *models.Connection) bool {
@@ -297,6 +352,7 @@ func Sync(ctx context.Context, p Provider, connectionID int64) (more bool, err e
 	if conn.Status == models.ConnectionNotLinked {
 		id, err := p.Identify(ctx, tokens)
 		if err != nil {
+			slog.WarnContext(ctx, "connection identity check failed", "connection", connectionID, "provider", p.ID(), "error", err)
 			return false, finish(ctx, &conn, failure(p, err))
 		}
 		if err := model.Update(ctx, &conn, db.Values{"status": models.ConnectionConnected, "provider_user_id": id}); err != nil {
@@ -305,11 +361,18 @@ func Sync(ctx context.Context, p Provider, connectionID int64) (more bool, err e
 	}
 
 	run := &Run{Connection: &conn, Tokens: tokens, Deadline: now.Add(runTime)}
+	release := hold(ctx, connectionID)
+	defer release()
 	more, err = p.Sync(ctx, run)
+	release()
+	if errors.Is(err, ErrStopped) {
+		return true, finish(ctx, &conn, db.Values{})
+	}
 	if incomplete, ok := errors.AsType[*Incomplete](err); ok {
-		return more, finish(ctx, &conn, db.Values{"last_sync_at": date.Now(ctx), "last_error": incomplete.Message})
+		return more, finish(ctx, &conn, db.Values{"last_sync_at": date.Now(ctx), "last_error": incomplete.message()})
 	}
 	if err != nil {
+		slog.WarnContext(ctx, "connection sync failed", "connection", connectionID, "provider", p.ID(), "error", err)
 		return false, finish(ctx, &conn, failure(p, err))
 	}
 	return more, finish(ctx, &conn, db.Values{"last_sync_at": date.Now(ctx), "last_error": nil})
@@ -328,7 +391,7 @@ func NotEnabled(p Provider) string {
 
 // failure is what a failed run leaves on its connection: a status for an
 // account the provider won't serve, and in every case what went wrong in
-// words.
+// words for the person; the log has the error itself.
 func failure(p Provider, err error) db.Values {
 	switch {
 	case errors.Is(err, ErrNotLinked):
@@ -345,9 +408,5 @@ func failure(p Provider, err error) db.Values {
 	if errors.Is(err, ErrNotEnabled) {
 		return db.Values{"last_error": NotEnabled(p)}
 	}
-	message := err.Error()
-	if len(message) > 500 {
-		message = message[:500] + "…"
-	}
-	return db.Values{"last_error": fmt.Sprintf("Sync failed: %s", message)}
+	return db.Values{"last_error": p.Name() + " couldn't sync. It'll be tried again within 3 hours, or use Sync Now."}
 }
