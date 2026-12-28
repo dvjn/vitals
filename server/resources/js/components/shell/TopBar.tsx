@@ -56,9 +56,9 @@ function UserMenu({ path }: { path: string }) {
                     <button
                         type="button"
                         aria-label={`${user.name}, account menu`}
-                        className={`flex h-control cursor-pointer items-center gap-2 rounded-control pr-2 pl-1 hover:bg-soft data-open:bg-soft ${buttonRing}`}
+                        className={`flex h-control cursor-pointer items-center gap-2 rounded-control pr-2 hover:bg-soft data-open:bg-soft ${buttonRing}`}
                     >
-                        <span className="grid size-8 place-items-center rounded-control bg-soft type-display text-base">
+                        <span className="grid size-control place-items-center rounded-control bg-soft type-display text-base">
                             {initials || '?'}
                         </span>
                         <span className="max-w-40 truncate font-semibold max-md:hidden">{user.name}</span>

@@ -1,5 +1,5 @@
 import { Menu as BaseMenu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
-import { Check, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Fragment, type ReactElement } from 'react';
 import { Kbd } from './button';
 import { fade, item, popup } from './styles';
@@ -17,8 +17,8 @@ export interface MenuAction {
 }
 
 /**
- * A leading column, shared by every item, holds the current item's check or an
- * action's icon; a shortcut key trails. The current item is also amber text.
+ * A leading column, shared by every item, holds an action's icon; a shortcut
+ * key trails. The current item is accent text, icon included.
  */
 export function Menu({
     trigger,
@@ -39,7 +39,7 @@ export function Menu({
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
 }) {
-    const lead = actions.some((a) => a.icon || a.current);
+    const lead = actions.some((a) => a.icon);
     return (
         <BaseMenu open={open} onOpenChange={onOpenChange && ((next) => onOpenChange(next))}>
             {trigger && <MenuTrigger render={trigger} shortcut={shortcut} />}
@@ -64,7 +64,7 @@ export function Menu({
                                     aria-hidden="true"
                                     className={`flex w-4 flex-none items-center ${a.current ? 'text-accent-text' : a.danger ? '' : 'text-mute'}`}
                                 >
-                                    {a.current ? <Check size={16} /> : a.icon && <a.icon size={16} />}
+                                    {a.icon && <a.icon size={16} />}
                                 </span>
                             )}
                             <span className="flex-1 truncate">{a.label}</span>
