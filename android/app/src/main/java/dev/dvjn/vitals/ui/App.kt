@@ -1,6 +1,8 @@
 package dev.dvjn.vitals.ui
 
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -26,15 +28,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.dvjn.vitals.AppContainer
+import dev.dvjn.vitals.api.Connection
 import dev.dvjn.vitals.auth.AuthState
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -69,8 +74,7 @@ fun App(container: AppContainer, ui: UiState) {
 
 /**
  * One main screen, the sync and its sources, with the rest a step behind it:
- * Settings, Health Connect's permissions and the last error. Screens slide in and
- * back out, and the back gesture drives the slide as it's made.
+ * Settings, Health Connect's permissions and the last error.
  */
 @Composable
 private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
@@ -83,7 +87,11 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
     }
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
-    // Navigation's own back gesture shrinks the closing screen and then drops it; sliding both ways reads as one motion.
+    // Kept here so Home comes back with its list in place instead of growing it in again.
+    val connections = remember { mutableStateOf<List<Connection>?>(null) }
+
+    // The back gesture plays its transition by progress, so only a linear one keeps up with the finger.
+    val drag = tween<IntOffset>(easing = LinearEasing)
     NavHost(
         navController = nav,
         startDestination = Route.HOME,
@@ -91,12 +99,12 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
         exitTransition = { slideOutOfContainer(SlideDirection.Start) },
         popEnterTransition = { slideIntoContainer(SlideDirection.End) },
         popExitTransition = { slideOutOfContainer(SlideDirection.End) },
-        predictivePopEnterTransition = { slideIntoContainer(SlideDirection.End) },
-        predictivePopExitTransition = { slideOutOfContainer(SlideDirection.End) },
+        predictivePopEnterTransition = { slideIntoContainer(SlideDirection.End, drag) },
+        predictivePopExitTransition = { slideOutOfContainer(SlideDirection.End, drag) },
     ) {
         composable(Route.HOME) {
             HomeScreen(
-                container, ui, access, snackbar,
+                container, ui, access, snackbar, connections,
                 onHealth = { open(Route.HEALTH) },
                 onError = { open(Route.ERROR) },
                 onSettings = { open(Route.SETTINGS) },
