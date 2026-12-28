@@ -38,6 +38,7 @@ type Provider interface {
 	Identify(ctx context.Context, tokens *Tokens) (string, error)
 	// Sync reads the person's data into the raw store until it's done or the
 	// run's deadline passes, and says whether data remains for another run.
+	// An Incomplete error says part of it couldn't be read; the rest goes on.
 	Sync(ctx context.Context, run *Run) (more bool, err error)
 	// Revoke revokes the access a token holds, at the provider.
 	Revoke(ctx context.Context, token string) error
@@ -46,6 +47,16 @@ type Provider interface {
 // ErrNotLinked is a provider's answer for an account it hasn't set up for
 // its API.
 var ErrNotLinked = errors.New("connections: the account isn't linked at the provider")
+
+// ErrNotEnabled is a provider refusing the server itself, whose own project
+// there hasn't its API enabled. Whoever runs the server can put it right.
+var ErrNotEnabled = errors.New("connections: the provider's API isn't enabled for this server")
+
+// Incomplete is a sync that read some of the person's data and not the rest.
+// Its message says what's missing and why, in words for them.
+type Incomplete struct{ Message string }
+
+func (e *Incomplete) Error() string { return e.Message }
 
 // ErrRelink is a provider refusing the connection's refresh token.
 var ErrRelink = errors.New("connections: the provider refused the saved sign-in")
@@ -295,6 +306,9 @@ func Sync(ctx context.Context, p Provider, connectionID int64) (more bool, err e
 
 	run := &Run{Connection: &conn, Tokens: tokens, Deadline: now.Add(runTime)}
 	more, err = p.Sync(ctx, run)
+	if incomplete, ok := errors.AsType[*Incomplete](err); ok {
+		return more, finish(ctx, &conn, db.Values{"last_sync_at": date.Now(ctx), "last_error": incomplete.Message})
+	}
 	if err != nil {
 		return false, finish(ctx, &conn, failure(p, err))
 	}
@@ -305,6 +319,11 @@ func Sync(ctx context.Context, p Provider, connectionID int64) (more bool, err e
 func finish(ctx context.Context, conn *models.Connection, values db.Values) error {
 	values["sync_started_at"] = nil
 	return model.Update(ctx, conn, values)
+}
+
+// NotEnabled is ErrNotEnabled in words for the person.
+func NotEnabled(p Provider) string {
+	return "The " + p.Name() + " API isn't enabled in this server's Google Cloud project. Once whoever runs the server enables it there, Sync Now."
 }
 
 // failure is what a failed run leaves on its connection: a status for an
@@ -322,6 +341,9 @@ func failure(p Provider, err error) db.Values {
 			"status":     models.ConnectionRelink,
 			"last_error": p.Name() + " no longer accepts this connection's sign-in. Connect again.",
 		}
+	}
+	if errors.Is(err, ErrNotEnabled) {
+		return db.Values{"last_error": NotEnabled(p)}
 	}
 	message := err.Error()
 	if len(message) > 500 {

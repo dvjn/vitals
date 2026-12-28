@@ -281,6 +281,103 @@ func TestAnAccountNotLinkedToGoogleHealthWaitsForIt(t *testing.T) {
 	client.AssertDatabaseCount("raw_records", 9)
 }
 
+func TestAnAPINotEnabledForTheServerSaysSo(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	browser := client.ActingAs(&user)
+	seedGoogle(google, client.Now())
+	google.Enabled = false
+
+	back := linkGoogle(t, browser, "")
+	if back != "/account/connections?provider=google_health&result=not_enabled" {
+		t.Fatalf("sent back to %q", back)
+	}
+	browser.Get(back).AssertOK().AssertProp("result", map[string]any{"provider": "Google Health", "result": "not_enabled"})
+	check := func() {
+		t.Helper()
+		conn := connectionOf(t, client, user.ID)
+		if conn.Status != models.ConnectionNotLinked || conn.LastError == nil || !strings.Contains(*conn.LastError, "isn't enabled") {
+			t.Fatalf("connection = %+v", conn)
+		}
+	}
+	check()
+	browser.Post("/account/connections/google_health/sync", nil)
+	check()
+
+	google.Mu.Lock()
+	google.Enabled = true
+	google.Mu.Unlock()
+	browser.Post("/account/connections/google_health/sync", nil)
+	client.AssertDatabaseHas("connections", db.Values{"user_id": user.ID, "status": "connected", "last_error": nil})
+	client.AssertDatabaseCount("raw_records", 9)
+}
+
+func TestEveryDataTypeSyncsWithItsHistory(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	now := client.Now()
+	google.Mu.Lock()
+	for dataType := range mockgooglehealth.DataTypes {
+		google.Points[dataType] = []map[string]any{
+			mockgooglehealth.Point(dataType, now.Add(-30*time.Hour)),
+			mockgooglehealth.Point(dataType, now.AddDate(-2, 0, 0)),
+		}
+	}
+	google.Mu.Unlock()
+
+	linkGoogle(t, client.ActingAs(&user), "")
+	if conn := connectionOf(t, client, user.ID); conn.LastError != nil {
+		t.Fatalf("last error = %s", *conn.LastError)
+	}
+	for dataType := range mockgooglehealth.DataTypes {
+		if got := googleRecords(t, client, strings.ReplaceAll(dataType, "-", "_")); got != 2 {
+			t.Errorf("%s: %d records, want 2", dataType, got)
+		}
+	}
+}
+
+func TestARefusedDataTypeHoldsUpNoOther(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	seedGoogle(google, client.Now())
+	google.Refuse["steps"] = http.StatusForbidden
+	google.Refuse["heart-rate"] = http.StatusBadRequest
+	google.Refuse["daily-vo2-max"] = http.StatusBadRequest
+	// The first run's time is up before it reads any history.
+	path := "/v4/users/me/dataTypes/sleep/dataPoints"
+	google.Before = func(requested string) {
+		if requested == path && google.Requests[path] == 1 {
+			client.Travel(11 * time.Minute)
+		}
+	}
+
+	linkGoogle(t, client.ActingAs(&user), "")
+	conn := connectionOf(t, client, user.ID)
+	want := "Some data didn't sync: steps (Google Health answered 403, Refused steps.); " +
+		"daily vo2 max, heart rate (Google Health answered 400, Refused ….)"
+	if conn.Status != models.ConnectionConnected || conn.LastSyncAt == nil || conn.LastError == nil || *conn.LastError != want {
+		t.Fatalf("connection = %+v, last error %v", conn, conn.LastError)
+	}
+	for kind, want := range map[string]int{"heart_rate": 0, "steps": 0, "daily_resting_heart_rate": 2, "sleep": 2} {
+		if got := googleRecords(t, client, kind); got != want {
+			t.Errorf("%s: %d records, want %d", kind, got, want)
+		}
+	}
+	// One request a run: the run that ran out of time and the one after.
+	google.Mu.Lock()
+	if got := google.Requests["/v4/users/me/dataTypes/steps/dataPoints"]; got != 2 {
+		t.Errorf("%d requests for the refused type, want 2", got)
+	}
+	clear(google.Refuse)
+	google.Before = nil
+	google.Mu.Unlock()
+
+	// Once it's served, its whole history follows.
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	client.AssertDatabaseHas("connections", db.Values{"user_id": user.ID, "last_error": nil})
+	client.AssertDatabaseCount("raw_records", 9)
+}
+
 func TestAnExpiredAccessTokenIsRefreshed(t *testing.T) {
 	google, client := startMockGoogleHealth(t)
 	user := client.Create(factories.User)

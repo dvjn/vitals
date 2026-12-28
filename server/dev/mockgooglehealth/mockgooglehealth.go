@@ -36,12 +36,19 @@ type Server struct {
 	// Linked is whether the account is linked to Google Health; without it
 	// the API answers ACCOUNT_NOT_LINKED.
 	Linked bool
+	// Enabled is whether the client's project has the API enabled; without
+	// it the API answers SERVICE_DISABLED.
+	Enabled bool
+	// Refuse answers a data type's requests with a status, by its name.
+	Refuse map[string]int
 	// Points holds each data type's points, by the data type's name.
 	Points map[string][]map[string]any
 	// AccessLifetime is how long an access token holds.
 	AccessLifetime time.Duration
 	// Throttle answers this many next API requests 429.
 	Throttle int
+	// Before, when set, is called with each API request's path, once counted.
+	Before func(path string)
 	// Requests counts the API's requests, by path.
 	Requests map[string]int
 	// Revoked holds the tokens revoked.
@@ -67,7 +74,7 @@ const HealthUserID = "1234567890"
 
 func New(cfg Config) *Server {
 	return &Server{
-		Config: cfg, Linked: true, Points: map[string][]map[string]any{},
+		Config: cfg, Linked: true, Enabled: true, Refuse: map[string]int{}, Points: map[string][]map[string]any{},
 		AccessLifetime: time.Hour, Requests: map[string]int{}, Now: time.Now,
 		codes: map[string]code{}, access: map[string]accessToken{}, refresh: map[string]bool{},
 	}
@@ -188,6 +195,9 @@ func (s *Server) RevokeAll() {
 // counts the request, and answers when it can't go on.
 func (s *Server) authorized(w http.ResponseWriter, r *http.Request) bool {
 	s.Requests[r.URL.Path]++
+	if s.Before != nil {
+		s.Before(r.URL.Path)
+	}
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if a, ok := s.access[token]; !ok || !s.Now().Before(a.expires) {
 		apiError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials.", "")
@@ -197,6 +207,10 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request) bool {
 		s.Throttle--
 		w.Header().Set("Retry-After", "0")
 		apiError(w, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", "Quota exceeded.", "")
+		return false
+	}
+	if !s.Enabled {
+		apiError(w, http.StatusForbidden, "PERMISSION_DENIED", "Google Health API has not been used in project 1 before or it is disabled.", "SERVICE_DISABLED")
 		return false
 	}
 	if !s.Linked {
@@ -217,7 +231,63 @@ func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var term = regexp.MustCompile(`^\s*([A-Za-z0-9]+)\.([a-z_.]+)\s*(>=|<)\s*"([^"]+)"\s*$`)
+// Record is how a data type's points are placed in time.
+type Record int
+
+const (
+	Interval Record = iota
+	Sample
+	Daily
+	Exercise
+	SleepSession
+)
+
+// DataTypes is the documented record type of each data type it lists
+// (developers.google.com/health/data-types).
+var DataTypes = map[string]Record{
+	"active-energy-burned":                Interval,
+	"active-minutes":                      Interval,
+	"active-zone-minutes":                 Interval,
+	"altitude":                            Interval,
+	"distance":                            Interval,
+	"sedentary-period":                    Interval,
+	"steps":                               Interval,
+	"swim-lengths-data":                   Interval,
+	"time-in-heart-rate-zone":             Interval,
+	"blood-glucose":                       Sample,
+	"body-fat":                            Sample,
+	"core-body-temperature":               Sample,
+	"heart-rate":                          Sample,
+	"heart-rate-variability":              Sample,
+	"height":                              Sample,
+	"oxygen-saturation":                   Sample,
+	"respiratory-rate-sleep-summary":      Sample,
+	"run-vo2-max":                         Sample,
+	"vo2-max":                             Sample,
+	"weight":                              Sample,
+	"daily-heart-rate-variability":        Daily,
+	"daily-heart-rate-zones":              Daily,
+	"daily-oxygen-saturation":             Daily,
+	"daily-respiratory-rate":              Daily,
+	"daily-resting-heart-rate":            Daily,
+	"daily-sleep-temperature-derivations": Daily,
+	"daily-vo2-max":                       Daily,
+	"exercise":                            Exercise,
+	"sleep":                               SleepSession,
+}
+
+// filterPaths is the fields a list filter may take, by record type, of
+// those the stand-in compares (developers.google.com/health/filters).
+var filterPaths = map[Record][]string{
+	Interval:     {"interval.start_time", "interval.civil_start_time"},
+	Sample:       {"sample_time.physical_time"},
+	Daily:        {"date"},
+	Exercise:     {"interval.civil_start_time"},
+	SleepSession: {"interval.end_time"},
+}
+
+// A filter names its data type in snake case.
+var term = regexp.MustCompile(`^\s*([a-z0-9_]+)\.([a-z_.]+)\s*(>=|<)\s*"([^"]+)"\s*$`)
 
 // list serves a data type's points newest first, filtered and paged as
 // users.dataTypes.dataPoints.list is.
@@ -228,6 +298,15 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dataType := r.PathValue("dataType")
+	record, ok := DataTypes[dataType]
+	if !ok {
+		apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid data type: "+dataType, "")
+		return
+	}
+	if status := s.Refuse[dataType]; status != 0 {
+		apiError(w, status, "REFUSED", "Refused "+strings.ReplaceAll(dataType, "-", "_")+".", "")
+		return
+	}
 	field := camel(dataType)
 	q := r.URL.Query()
 
@@ -240,14 +319,14 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	if f := strings.TrimSpace(q.Get("filter")); f != "" {
 		for t := range strings.SplitSeq(f, " AND ") {
 			m := term.FindStringSubmatch(t)
-			if m == nil || m[1] != field || (path != "" && path != m[2]) {
-				apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid filter: "+t, "")
+			if m == nil || m[1] != strings.ReplaceAll(dataType, "-", "_") || !slices.Contains(filterPaths[record], m[2]) || (path != "" && path != m[2]) {
+				apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid filter", "INVALID_DATA_POINT_FILTER")
 				return
 			}
 			path = m[2]
-			at, ok := filterValue(dataType, path, m[4])
+			at, ok := filterValue(path, m[4])
 			if !ok {
-				apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid filter: "+t, "")
+				apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid filter", "INVALID_DATA_POINT_FILTER")
 				return
 			}
 			bounds = append(bounds, bound{m[3], at})
@@ -294,7 +373,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 
 // filterValue reads a filter's value in the terms the field's path takes:
 // an RFC 3339 time, a civil time or a date.
-func filterValue(dataType, path, value string) (time.Time, bool) {
+func filterValue(path, value string) (time.Time, bool) {
 	var layout string
 	switch path {
 	case "interval.start_time", "sample_time.physical_time", "interval.end_time":
@@ -307,9 +386,6 @@ func filterValue(dataType, path, value string) (time.Time, bool) {
 	case "date":
 		layout = time.DateOnly
 	default:
-		return time.Time{}, false
-	}
-	if path == "interval.end_time" && dataType != "sleep" {
 		return time.Time{}, false
 	}
 	at, err := time.Parse(layout, value)
@@ -399,6 +475,26 @@ func civil(at time.Time) map[string]any {
 		"date": map[string]any{"year": at.Year(), "month": int(at.Month()), "day": at.Day()},
 		"time": map[string]any{"hours": at.Hour(), "minutes": at.Minute()},
 	}
+}
+
+// Point is a data type's bare point: only when it was.
+func Point(dataType string, at time.Time) map[string]any {
+	at = at.UTC()
+	body := map[string]any{}
+	switch DataTypes[dataType] {
+	case Sample:
+		body["sampleTime"] = map[string]any{"physicalTime": at.Format(time.RFC3339), "utcOffset": "0s", "civilTime": civil(at)}
+	case Daily:
+		body["date"] = civil(at)["date"]
+	default:
+		end := at.Add(time.Minute)
+		body["interval"] = map[string]any{
+			"startTime": at.Format(time.RFC3339), "startUtcOffset": "0s",
+			"endTime": end.Format(time.RFC3339), "endUtcOffset": "0s",
+			"civilStartTime": civil(at), "civilEndTime": civil(end),
+		}
+	}
+	return map[string]any{"dataSource": device, camel(dataType): body}
 }
 
 // HeartRate is a heart-rate sample.

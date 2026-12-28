@@ -31,7 +31,7 @@ interface Setup {
 
 interface Result {
     provider: string;
-    result: 'connected' | 'not_linked' | 'denied' | 'failed';
+    result: 'connected' | 'not_linked' | 'not_enabled' | 'denied' | 'failed';
 }
 
 const head = ['Service', { label: 'Status', className: 'max-sm:hidden' }, 'Last sync', ''];
@@ -61,6 +61,11 @@ function announce({ provider, result }: Result) {
         case 'not_linked':
             toast.error(`${provider} isn't set up for this account`, {
                 description: `Sign in to the ${provider} app with it, then Sync Now.`,
+            });
+            break;
+        case 'not_enabled':
+            toast.error(`${provider} isn't ready on this server`, {
+                description: `The ${provider} API isn't enabled in the server's Google Cloud project.`,
             });
             break;
         case 'denied':

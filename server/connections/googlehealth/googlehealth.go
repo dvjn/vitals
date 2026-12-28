@@ -119,6 +119,17 @@ type apiError struct {
 	} `json:"error"`
 }
 
+// refusal is an answer of the API that isn't a success.
+type refusal struct {
+	Status  int
+	Path    string
+	Message string
+}
+
+func (e *refusal) Error() string {
+	return fmt.Sprintf("Google Health answered %d for %s: %s", e.Status, e.Path, e.Message)
+}
+
 // get reads a JSON resource into into. It retries 429, 503 and 504 with
 // exponential backoff and jitter, at least as long as Retry-After asks, and
 // refreshes the access token once on a 401.
@@ -155,8 +166,11 @@ func (a *api) get(ctx context.Context, path string, query url.Values, into any) 
 		var body apiError
 		_ = json.Unmarshal(res.Body, &body)
 		for _, d := range body.Error.Details {
-			if d.Reason == "ACCOUNT_NOT_LINKED" {
+			switch d.Reason {
+			case "ACCOUNT_NOT_LINKED":
 				return connections.ErrNotLinked
+			case "SERVICE_DISABLED":
+				return connections.ErrNotEnabled
 			}
 		}
 		if res.Status == http.StatusUnauthorized {
@@ -166,7 +180,7 @@ func (a *api) get(ctx context.Context, path string, query url.Values, into any) 
 		if message == "" {
 			message = http.StatusText(res.Status)
 		}
-		return fmt.Errorf("Google Health answered %d for %s: %s", res.Status, path, message)
+		return &refusal{Status: res.Status, Path: path, Message: message}
 	}
 }
 

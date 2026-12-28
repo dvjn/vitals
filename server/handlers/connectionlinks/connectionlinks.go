@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
 	"golang.org/x/oauth2"
@@ -38,6 +40,9 @@ const (
 	resultNotLinked = "not_linked"
 	resultDenied    = "denied"
 	resultFailed    = "failed"
+	// The provider's API isn't enabled for the server: linking again won't
+	// help until it is.
+	resultNotEnabled = "not_enabled"
 )
 
 // Create starts linking the person's account at a provider: it sends them
@@ -116,6 +121,12 @@ func Store(r *web.Request) *web.Response {
 	switch {
 	case errors.Is(err, connections.ErrNotLinked):
 		return back(resultNotLinked)
+	case errors.Is(err, connections.ErrNotEnabled):
+		slog.WarnContext(r, "connection identity check failed", "provider", provider.ID(), "error", err)
+		if err := model.Update(r, conn, db.Values{"last_error": connections.NotEnabled(provider)}); err != nil {
+			return web.Fail(err)
+		}
+		return back(resultNotEnabled)
 	case err != nil:
 		slog.WarnContext(r, "connection identity check failed", "provider", provider.ID(), "error", err)
 		return back(resultFailed)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"path"
 	"slices"
@@ -114,14 +115,16 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 		}
 	}
 
-	var failed []error
+	var failed []failure
 	// fail keeps a data type's failure and goes on with the others, unless
 	// the failure stops them all.
 	fail := func(t dataType, err error) error {
-		if errors.Is(err, connections.ErrNotLinked) || errors.Is(err, connections.ErrRelink) || ctx.Err() != nil {
+		if errors.Is(err, connections.ErrNotLinked) || errors.Is(err, connections.ErrRelink) ||
+			errors.Is(err, connections.ErrNotEnabled) || ctx.Err() != nil {
 			return err
 		}
-		failed = append(failed, fmt.Errorf("%s: %w", t.Name, err))
+		slog.WarnContext(ctx, "google health data type not synced", "connection", run.Connection.ID, "data_type", t.Name, "error", err)
+		failed = append(failed, failure{t, err})
 		return nil
 	}
 
@@ -167,7 +170,55 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 			}
 		}
 	}
-	return more, errors.Join(failed...)
+	switch len(failed) {
+	case 0:
+		return more, nil
+	case len(types):
+		return false, errors.New(describe(failed))
+	}
+	// A failed type waits for the next sync rather than asking for a run of
+	// its own, so one the API always refuses doesn't keep runs coming.
+	return more, &connections.Incomplete{Message: "Some data didn't sync: " + describe(failed)}
+}
+
+// failure is a data type a run couldn't read, and why.
+type failure struct {
+	Type dataType
+	Err  error
+}
+
+// longestReason is how much of a reason the person is shown.
+const longestReason = 200
+
+// describe names the data types that failed, those with the same reason
+// together, each reason once.
+func describe(failed []failure) string {
+	var reasons []string
+	names := map[string][]string{}
+	for _, f := range failed {
+		reason := f.Err.Error()
+		if r, ok := errors.AsType[*refusal](f.Err); ok {
+			reason = fmt.Sprintf("Google Health answered %d, %s", r.Status, r.Message)
+		}
+		// A reason that quotes its own data type is the same reason for all.
+		for _, name := range []string{Kind(f.Type.Name), f.Type.Name, f.Type.Field} {
+			if strings.ContainsAny(name, "_-") || name != strings.ToLower(name) {
+				reason = strings.ReplaceAll(reason, name, "…")
+			}
+		}
+		if r := []rune(reason); len(r) > longestReason {
+			reason = string(r[:longestReason]) + "…"
+		}
+		if _, seen := names[reason]; !seen {
+			reasons = append(reasons, reason)
+		}
+		names[reason] = append(names[reason], strings.ReplaceAll(f.Type.Name, "-", " "))
+	}
+	parts := make([]string, len(reasons))
+	for i, reason := range reasons {
+		parts[i] = strings.Join(names[reason], ", ") + " (" + reason + ")"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // backfill reads the window of history before the cursor, then moves the
@@ -244,16 +295,18 @@ func pageSize(t dataType) string {
 }
 
 // filter is the list request's filter (AIP-160) for points from from until
-// until, either of which may be zero to leave that end open.
+// until, either of which may be zero to leave that end open. A filter names
+// the data type in snake case, unlike the URL and the point's own field
+// (developers.google.com/health/filters).
 func filter(t dataType, from, until time.Time) string {
 	var field, layout string
 	switch t.Shape {
 	case interval:
-		field, layout = t.Field+".interval.start_time", time.RFC3339
+		field, layout = Kind(t.Name)+".interval.start_time", time.RFC3339
 	case sample:
-		field, layout = t.Field+".sample_time.physical_time", time.RFC3339
+		field, layout = Kind(t.Name)+".sample_time.physical_time", time.RFC3339
 	case daily:
-		field, layout = t.Field+".date", time.DateOnly
+		field, layout = Kind(t.Name)+".date", time.DateOnly
 	case sleepSession:
 		field, layout = "sleep.interval.end_time", time.RFC3339
 	case exerciseSession:
