@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,47 +23,26 @@ import dev.dvjn.vitals.health.HISTORY_PERMISSION
 import dev.dvjn.vitals.health.RECORD_TYPES
 import dev.dvjn.vitals.health.RecordType
 
-/** What Health Connect offers on this phone and what the app may read. */
-data class Access(
-    val granted: Set<String>,
-    val wanted: Set<String>,
-    val unsupported: Set<String>,
-) {
+/** What the app may read from Health Connect, of all it wants to. */
+data class Access(val granted: Set<String>, val wanted: Set<String>) {
     val missing: Set<String> get() = wanted - granted
-
-    /** The record types this phone's Health Connect has, and those of them the app may read. */
-    val types: List<RecordType> get() = RECORD_TYPES.filter { it.kind !in unsupported }
-    val allowed: List<RecordType> get() = types.filter { it.readPermission in granted }
-
-    val history: Boolean get() = HISTORY_PERMISSION in granted
-    val background: Boolean get() = BACKGROUND_PERMISSION in granted
-
-    /** Background reads are allowed, or this Health Connect asks no permission for them. */
-    val backgroundOk: Boolean get() = background || BACKGROUND_PERMISSION !in wanted
+    val allowed: List<RecordType> get() = RECORD_TYPES.filter { it.readPermission in granted }
 }
 
 private suspend fun readAccess(context: Context): Access {
     val client = HealthConnectClient.getOrCreate(context)
     fun available(feature: Int) =
         client.features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-    val unsupported = RECORD_TYPES.filter { it.feature != null && !available(it.feature) }.map { it.kind }.toSet()
     val wanted = buildSet {
-        RECORD_TYPES.filter { it.kind !in unsupported }.forEach { add(it.readPermission) }
+        RECORD_TYPES.filter { it.feature == null || available(it.feature) }.forEach { add(it.readPermission) }
         if (available(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)) add(HISTORY_PERMISSION)
         if (available(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)) add(BACKGROUND_PERMISSION)
     }
-    return Access(client.permissionController.getGrantedPermissions(), wanted, unsupported)
+    return Access(client.permissionController.getGrantedPermissions(), wanted)
 }
 
-/** The app's Health Connect access as the screens see it, and how they ask for more. */
-@Stable
-class AccessState(
-    /** Null until it has been read. */
-    val access: Access?,
-    /** Whether the person has been asked during this visit; after two refusals Health Connect stops asking. */
-    val asked: Boolean,
-    val request: () -> Unit,
-)
+/** The app's Health Connect access, null until it has been read, and [open], which asks for what's missing or opens Health Connect. */
+class AccessState(val access: Access?, val open: () -> Unit)
 
 /** Reads the access on every return to the app, and syncs once more is granted. */
 @Composable
@@ -89,16 +67,17 @@ fun rememberAccess(container: AppContainer): AccessState {
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         access?.let { launcher.launch(it.wanted) }
     }
-    return AccessState(access, asked) {
-        if (!container.askedNotifications) {
-            container.askedNotifications = true
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            access?.let { launcher.launch(it.wanted) }
+    return AccessState(access) {
+        val a = access
+        when {
+            // After two refusals Health Connect stops asking; the rest is then allowed in its own settings.
+            a == null || a.missing.isEmpty() || asked ->
+                runCatching { context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }
+            !container.askedNotifications -> {
+                container.askedNotifications = true
+                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else -> launcher.launch(a.wanted)
         }
     }
-}
-
-fun openHealthConnect(context: Context) {
-    runCatching { context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }
 }

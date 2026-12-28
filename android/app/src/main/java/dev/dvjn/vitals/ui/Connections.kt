@@ -1,13 +1,11 @@
 package dev.dvjn.vitals.ui
 
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,25 +16,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.dvjn.vitals.AppContainer
+import dev.dvjn.vitals.UiState
 import dev.dvjn.vitals.api.Connection
 import dev.dvjn.vitals.openInTab
-import dev.dvjn.vitals.ui.theme.StatusText
-import dev.dvjn.vitals.ui.theme.Tone
-import dev.dvjn.vitals.ui.theme.groupItemColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * The server's connections, a list item each: accounts at other services the
- * server syncs from, with their state and Connect. Shows [latest], read on every return to the
- * screen, and again while one syncs.
- */
+/** The server's connections, a list item each, read on every return to the page, and again while one syncs. */
 @Composable
-fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostState, latest: MutableState<List<Connection>?>) {
+fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var connections by latest
+    var connections by remember { mutableStateOf<List<Connection>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val returned by ui.connectionReturn.collectAsState()
@@ -70,43 +62,39 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
     }
 
     val list = connections
-    when {
-        list == null && !failed -> Unit
-        list == null -> ListItem(
-            colors = groupItemColors(),
-            headlineContent = { Text("Connections") },
-            supportingContent = { StatusText("Couldn't reach the server", Tone.Bad) },
-            trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry") } },
-        )
-        else -> list.forEach { conn ->
-            ConnectionItem(conn) {
-                if (!openInTab(context, conn.linkUrl)) scope.launch { snackbar.showSnackbar("No browser is installed. Install one to connect.") }
-            }
+    if (list == null) {
+        if (failed) {
+            ListItem(
+                supportingContent = { Text("Couldn't reach the server") },
+                trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry") } },
+            ) { Text("Connections") }
         }
+        return
     }
-}
-
-/** A connection: its state in a word, and Connect while it isn't linked. */
-@Composable
-private fun ConnectionItem(conn: Connection, onConnect: () -> Unit) {
-    val relink = conn.status == "relink"
-    ListItem(
-        colors = groupItemColors(),
-        headlineContent = { Text(conn.name) },
-        supportingContent = {
-            when {
-                !conn.connected -> StatusText("Not connected", Tone.Neutral)
-                relink -> StatusText("Needs reconnecting", Tone.Bad)
-                conn.syncing -> StatusText("Syncing", Tone.Neutral)
-                conn.status == "not_linked" -> StatusText("Waiting for ${conn.name}", Tone.Neutral)
-                conn.lastError != null -> StatusText("Sync failed", Tone.Bad)
-                else -> StatusText("Connected", Tone.Good)
-            }
-        },
-        trailingContent = {
-            if (!conn.connected || relink) FilledTonalButton(onClick = onConnect) { Text("Connect") }
-        },
-    )
+    list.forEach { conn ->
+        val relink = conn.status == "relink"
+        ListItem(
+            supportingContent = {
+                Text(
+                    when {
+                        !conn.connected -> "Not connected"
+                        relink -> "Needs reconnecting"
+                        conn.syncing -> "Syncing"
+                        conn.status == "not_linked" -> "Waiting for ${conn.name}"
+                        conn.lastError != null -> "Sync failed"
+                        else -> "Connected"
+                    },
+                )
+            },
+            trailingContent = {
+                if (!conn.connected || relink) {
+                    TextButton(onClick = {
+                        if (!openInTab(context, conn.linkUrl)) scope.launch { snackbar.showSnackbar("No browser is installed. Install one to connect.") }
+                    }) { Text("Connect") }
+                }
+            },
+        ) { Text(conn.name) }
+    }
 }
 
 private fun returnMessage(name: String, result: String): String = when (result) {

@@ -74,6 +74,9 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".ErrorActivity" android:exported="false" />
+
         <!-- Why the app reads health data, opened from the system's permission settings. -->
         <activity
             android:name=".PrivacyActivity"

@@ -2,179 +2,67 @@ package dev.dvjn.vitals.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
-import dev.dvjn.vitals.api.Connection
-import dev.dvjn.vitals.sync.SyncProgress
-import dev.dvjn.vitals.ui.theme.GroupCard
-import dev.dvjn.vitals.ui.theme.SectionTitle
-import dev.dvjn.vitals.ui.theme.StatusText
-import dev.dvjn.vitals.ui.theme.Tone
-import dev.dvjn.vitals.ui.theme.groupItemColors
+import dev.dvjn.vitals.UiState
 
-/** The app's main screen: one status card with where the sync stands, then the sources that feed the server. */
+/** The main page: where the sync stands, then the sources that feed the server. */
 @Composable
-fun HomeScreen(
-    container: AppContainer,
-    ui: UiState,
-    access: AccessState,
-    snackbar: SnackbarHostState,
-    connections: MutableState<List<Connection>?>,
-    onHealth: () -> Unit,
-    onError: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    Screen(
-        title = { Text("Vitals") },
+fun HomeScreen(container: AppContainer, ui: UiState, onSettings: () -> Unit, onError: () -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    val access = rememberAccess(container)
+    Page(
+        "Vitals",
         snackbar = snackbar,
         actions = { IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") } },
     ) {
-        Status(container, access, onError)
+        val a = access.access ?: return@Page
+        Status(container, a, onError)
+        HorizontalDivider()
         SectionTitle("Sources")
-        GroupCard {
-            access.access?.let { HealthConnectSource(it, onHealth) }
-            Connections(container, ui, snackbar, connections)
-        }
+        ListItem(
+            modifier = Modifier.clickable(onClick = access.open),
+            supportingContent = { Text(if (a.missing.isEmpty()) "Allowed" else "Needs access") },
+        ) { Text("Health Connect") }
+        Connections(container, ui, snackbar)
     }
 }
 
-/** The status card's three states. */
-private enum class Kind { Fine, Busy, Attention }
-
-/** The status card: a state, a line about it, a progress bar while history goes, and the one thing to do. */
+/** The sync's state in a line, a line about it, and Sync now, which stays in place while a sync runs. */
 @Composable
-private fun Status(container: AppContainer, access: AccessState, onError: () -> Unit) {
-    val context = LocalContext.current
+private fun Status(container: AppContainer, access: Access, onError: () -> Unit) {
     val state by container.syncState.state.collectAsState()
     val progress by container.sync.progress.collectAsState()
-    val a = access.access ?: return
     val p = progress
-    val pending = a.allowed.any { state.kinds[it.kind]?.exhausted != true }
-    when {
-        a.allowed.isEmpty() -> StatusCard(Kind.Attention, "Needs attention", "Vitals can't read Health Connect yet.") {
-            // After two refusals Health Connect stops asking; access is then given in its own settings.
-            Button(onClick = if (access.asked) ({ openHealthConnect(context) }) else access.request) { Text("Allow access") }
-        }
-        p != null -> Syncing(p)
-        state.lastError != null -> StatusCard(
-            Kind.Attention,
-            "Needs attention",
-            "Sync failed ${formatWhenInline(state.lastErrorAt ?: state.lastRunAt)}.",
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = container::syncNow) { Text("Sync now") }
-                if (state.lastErrorTrace != null) {
-                    TextButton(onClick = onError) { Text("Details") }
-                }
-            }
-        }
-        pending -> StatusCard(
-            Kind.Busy,
-            "Syncing history",
-            state.historyThrough?.let { "Sent back to ${formatDay(it)}." } ?: "Starts with the next sync.",
-        ) { OnVoltButton("Sync now", container::syncNow) }
-        else -> StatusCard(
-            Kind.Fine,
-            "Up to date",
-            "Synced ${formatWhenInline(state.lastSuccessAt)} · " +
-                if (a.backgroundOk) "syncs ${intervalPhrase(container.syncMinutes)}" else "syncs only while open",
-        ) { OnVoltButton("Sync now", container::syncNow) }
+    val failed = p == null && state.lastError != null
+    val (headline, supporting) = when {
+        p != null -> (if (p.week != null) "Syncing history" else "Syncing") to (p.week?.let { "Week of $it" } ?: "New records")
+        access.allowed.isEmpty() -> "Not syncing" to "Allow access to Health Connect below."
+        failed -> "Sync failed" to formatWhen(state.lastErrorAt ?: state.lastRunAt)
+        access.allowed.any { state.kinds[it.kind]?.exhausted != true } ->
+            "History not fully sent" to (state.historyThrough?.let { "Sent back to ${formatDay(it)}" } ?: "Starts with the next sync")
+        else -> "Up to date" to "Synced ${formatWhenInline(state.lastSuccessAt)}"
+    }
+    ListItem(supportingContent = { Text(supporting) }) { Text(headline) }
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = container::syncNow, enabled = p == null && access.allowed.isNotEmpty()) { Text("Sync now") }
+        if (failed && state.lastErrorTrace != null) TextButton(onClick = onError) { Text("Details") }
     }
 }
-
-/** A run in progress: the week of history being sent and how far through it, or the changes being read. */
-@Composable
-private fun Syncing(p: SyncProgress) {
-    val scheme = MaterialTheme.colorScheme
-    StatusCard(Kind.Busy, if (p.week != null) "Syncing history" else "Syncing", p.week?.let { "Week of $it" } ?: "New records") {
-        val track = scheme.onPrimaryContainer.copy(alpha = 0.2f)
-        if (p.steps > 0) {
-            LinearProgressIndicator(
-                progress = { (p.step - 1).coerceAtLeast(0) / p.steps.toFloat() },
-                modifier = Modifier.fillMaxWidth(),
-                color = scheme.onPrimaryContainer,
-                trackColor = track,
-                drawStopIndicator = {},
-            )
-        } else {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = scheme.onPrimaryContainer, trackColor = track)
-        }
-    }
-}
-
-/** Volt while all is well or under way, the error colours when something needs doing. */
-@Composable
-private fun StatusCard(kind: Kind, headline: String, supporting: String, action: @Composable () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = if (kind == Kind.Attention) {
-        CardDefaults.cardColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer)
-    } else {
-        CardDefaults.cardColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)
-    }
-    Card(Modifier.fillMaxWidth(), colors = colors) {
-        Column(Modifier.padding(16.dp)) {
-            Text(headline, style = MaterialTheme.typography.headlineMedium)
-            Text(supporting, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(16.dp))
-            // As tall as a button whatever it holds, so the page doesn't move when a sync's progress bar takes the button's place.
-            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) { action() }
-        }
-    }
-}
-
-/** The main action on the volt card: dark, as volt is the button colour elsewhere. */
-@Composable
-private fun OnVoltButton(text: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = scheme.onPrimaryContainer, contentColor = scheme.primaryContainer),
-    ) { Text(text) }
-}
-
-/** Health Connect as a source, opening its permissions. */
-@Composable
-private fun HealthConnectSource(a: Access, onOpen: () -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onOpen),
-        colors = groupItemColors(),
-        headlineContent = { Text("Health Connect") },
-        supportingContent = { HealthConnectStatus(a) },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-    )
-}
-
-/** Health Connect's state in a word: Allowed or Needs access. */
-@Composable
-fun HealthConnectStatus(a: Access) =
-    if (a.missing.isEmpty()) StatusText("Allowed", Tone.Good) else StatusText("Needs access", Tone.Bad)
