@@ -67,7 +67,7 @@ class RecordSyncTest {
             val from = pageToken?.toInt() ?: 0
             val page = matching.drop(from).take(pageSize)
             val next = (from + pageSize).takeIf { it < matching.size }?.toString()
-            return RecordPage(page.asSequence(), page.size, next)
+            return RecordPage(page.asSequence(), next)
         }
 
         override suspend fun changes(type: RecordType, token: String) = changes
@@ -124,7 +124,6 @@ class RecordSyncTest {
             assertEquals("t-2", k.changesToken)
             assertTrue(k.exhausted)
             assertNull(k.historyBefore)
-            assertEquals(720L, k.recordsSent)
         }
         assertNull(store.state.value.historyThrough)
     }
@@ -189,8 +188,8 @@ class RecordSyncTest {
         assertEquals(3, source.reads.count { it.first == "steps" })
         assertEquals(Instant.parse(source.all.getValue("steps").last().recordedAt), source.reads.last { it.first == "steps" }.third)
         assertEquals(7, source.reads.count { it.first == "heart_rate" })
-        assertEquals(240L, store.kind("steps").recordsSent)
-        assertEquals(1008L, store.kind("heart_rate").recordsSent)
+        assertEquals(240, server.ids.count { it.startsWith("steps") })
+        assertEquals(1008, server.ids.count { it.startsWith("heart_rate") })
         assertTrue(store.kind("steps").exhausted && store.kind("heart_rate").exhausted)
     }
 
@@ -201,7 +200,7 @@ class RecordSyncTest {
         val store = SyncStateStore(file)
         // As the earlier scheme left it: heart rate sent back to 20 May, with its token taken and no floor; steps not begun.
         val reached = Instant.parse("2026-05-20T06:00:00Z")
-        store.updateKind("heart_rate") { it.copy(pendingToken = "t-0", historyBefore = reached.toString(), recordsSent = 342) }
+        store.updateKind("heart_rate") { it.copy(pendingToken = "t-0", historyBefore = reached.toString()) }
 
         sync(source, server, store).run(listOf(heart, steps))
 
@@ -214,7 +213,6 @@ class RecordSyncTest {
         assertEquals(Instant.parse("2026-05-21T06:00:00Z"), source.reads.first { it.first == "heart_rate" }.second)
         // The token taken before its history began is the one its changes start from.
         assertEquals("t-2", store.kind("heart_rate").changesToken)
-        assertEquals(342L + expected.size, store.kind("heart_rate").recordsSent)
     }
 
     @Test

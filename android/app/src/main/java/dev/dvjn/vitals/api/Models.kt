@@ -28,10 +28,7 @@ data class BatchResult(
     val changed: Long = 0,
     val unchanged: Long = 0,
     val deleted: Long = 0,
-) {
-    operator fun plus(o: BatchResult) =
-        BatchResult(created + o.created, changed + o.changed, unchanged + o.unchanged, deleted + o.deleted)
-}
+)
 
 @Serializable
 data class Connection(
@@ -40,7 +37,6 @@ data class Connection(
     val connected: Boolean,
     val status: String? = null,
     val syncing: Boolean = false,
-    @SerialName("last_sync_at") val lastSyncAt: String? = null,
     @SerialName("last_error") val lastError: String? = null,
     @SerialName("link_url") val linkUrl: String,
 )

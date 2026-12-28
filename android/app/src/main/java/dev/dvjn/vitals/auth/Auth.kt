@@ -88,7 +88,6 @@ class Auth(
             accessToken = tokens.accessToken,
             refreshToken = tokens.refreshToken ?: throw OAuthException("invalid_response", "The server sent no refresh token."),
             expiresAtEpochSecond = tokens.expiresAt(now()).epochSecond,
-            scope = tokens.scope,
         )
         clearPending()
         mutex.withLock { set(s) }
@@ -112,7 +111,6 @@ class Auth(
             accessToken = tokens.accessToken,
             refreshToken = tokens.refreshToken ?: s.refreshToken,
             expiresAtEpochSecond = tokens.expiresAt(now()).epochSecond,
-            scope = tokens.scope ?: s.scope,
         )
         set(next)
         next.accessToken

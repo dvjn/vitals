@@ -12,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.HealthConnectClient
 import dev.dvjn.vitals.ui.theme.GroupCard
 import dev.dvjn.vitals.ui.theme.StatusText
 import dev.dvjn.vitals.ui.theme.Tone
@@ -24,20 +23,6 @@ fun HealthScreen(state: AccessState, onBack: () -> Unit) {
     val context = LocalContext.current
     Screen("Health Connect", onBack) {
         val a = state.access ?: return@Screen
-        if (!a.available) {
-            val update = a.sdk == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
-            GroupCard {
-                ListItem(
-                    colors = groupItemColors(),
-                    headlineContent = { Text("Health Connect") },
-                    supportingContent = { StatusText(if (update) "Needs an update" else "Not installed", Tone.Bad) },
-                )
-            }
-            Button(onClick = { openHealthConnectStore(context) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (update) "Update Health Connect" else "Get Health Connect")
-            }
-            return@Screen
-        }
         GroupCard {
             AccessItem(a.allowed.size == a.types.size, "Record types", "${a.allowed.size} of ${a.types.size} allowed")
             AccessItem(a.history, "Past data", if (a.history) "All history" else "Last 30 days only")

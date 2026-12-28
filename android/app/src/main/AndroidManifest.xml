@@ -42,7 +42,6 @@
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
     <queries>
-        <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
@@ -75,17 +74,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Health Connect's link to why the app reads health data (Android 13 and older). -->
+        <!-- Why the app reads health data, opened from the system's permission settings. -->
         <activity
             android:name=".PrivacyActivity"
-            android:exported="true"
-            android:theme="@style/Theme.Vitals">
-            <intent-filter>
-                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
-            </intent-filter>
-        </activity>
+            android:exported="false"
+            android:theme="@style/Theme.Vitals" />
 
-        <!-- The same, from the system's permission settings (Android 14 and newer). -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"

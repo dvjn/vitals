@@ -3,7 +3,6 @@ package dev.dvjn.vitals.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -15,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
@@ -26,16 +24,12 @@ import dev.dvjn.vitals.health.HISTORY_PERMISSION
 import dev.dvjn.vitals.health.RECORD_TYPES
 import dev.dvjn.vitals.health.RecordType
 
-private const val PROVIDER = "com.google.android.apps.healthdata"
-
 /** What Health Connect offers on this phone and what the app may read. */
 data class Access(
-    val sdk: Int,
-    val granted: Set<String> = emptySet(),
-    val wanted: Set<String> = emptySet(),
-    val unsupported: Set<String> = emptySet(),
+    val granted: Set<String>,
+    val wanted: Set<String>,
+    val unsupported: Set<String>,
 ) {
-    val available: Boolean get() = sdk == HealthConnectClient.SDK_AVAILABLE
     val missing: Set<String> get() = wanted - granted
 
     /** The record types this phone's Health Connect has, and those of them the app may read. */
@@ -50,8 +44,6 @@ data class Access(
 }
 
 private suspend fun readAccess(context: Context): Access {
-    val sdk = HealthConnectClient.getSdkStatus(context)
-    if (sdk != HealthConnectClient.SDK_AVAILABLE) return Access(sdk)
     val client = HealthConnectClient.getOrCreate(context)
     fun available(feature: Int) =
         client.features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
@@ -61,7 +53,7 @@ private suspend fun readAccess(context: Context): Access {
         if (available(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)) add(HISTORY_PERMISSION)
         if (available(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)) add(BACKGROUND_PERMISSION)
     }
-    return Access(sdk, client.permissionController.getGrantedPermissions(), wanted, unsupported)
+    return Access(client.permissionController.getGrantedPermissions(), wanted, unsupported)
 }
 
 /** The app's Health Connect access as the screens see it, and how they ask for more. */
@@ -93,12 +85,12 @@ fun rememberAccess(container: AppContainer): AccessState {
         refresh++
         if (granted.isNotEmpty()) container.syncNow()
     }
-    // Before the first ask, on Android 13 and newer: may the app show notifications, where a long sync shows its progress?
+    // Before the first ask: may the app show notifications, where a long sync shows its progress?
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         access?.let { launcher.launch(it.wanted) }
     }
     return AccessState(access, asked) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !container.askedNotifications) {
+        if (!container.askedNotifications) {
             container.askedNotifications = true
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -109,13 +101,4 @@ fun rememberAccess(container: AppContainer): AccessState {
 
 fun openHealthConnect(context: Context) {
     runCatching { context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }
-}
-
-fun openHealthConnectStore(context: Context) {
-    val uri = "market://details?id=$PROVIDER&url=healthconnect%3A%2F%2Fonboarding".toUri()
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.android.vending").putExtra("overlay", true))
-    }.onFailure {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$PROVIDER".toUri())) }
-    }
 }

@@ -84,8 +84,6 @@ private val byClass: Map<KClass<out Record>, RecordType> = RECORD_TYPES.associat
 
 fun recordTypeOf(record: Record): RecordType? = byClass[record::class]
 
-fun recordTypeOf(kind: String): RecordType? = RECORD_TYPES.firstOrNull { it.kind == kind }
-
 /** Lets the app read history from before its first grant. */
 const val HISTORY_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
 

@@ -3,7 +3,6 @@ package dev.dvjn.vitals.sync
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
-import dev.dvjn.vitals.api.BatchResult
 import dev.dvjn.vitals.api.VitalsApi
 import dev.dvjn.vitals.auth.SignedOutException
 import dev.dvjn.vitals.diagnostics.Breadcrumbs
@@ -84,9 +83,6 @@ class HealthSync(
     }
 
     private suspend fun runLocked(background: Boolean, onTrace: (String) -> Unit): SyncOutcome {
-        if (HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
-            return SyncOutcome.Failed("Health Connect isn't available. Install or update it.", retry = false)
-        }
         val client = HealthConnectClient.getOrCreate(context)
         val granted = client.permissionController.getGrantedPermissions()
         if (background && BACKGROUND_PERMISSION !in granted &&
@@ -120,5 +116,3 @@ class HealthSync(
         else -> e.message ?: e::class.java.simpleName
     }
 }
-
-fun BatchResult.total() = created + changed + unchanged + deleted
