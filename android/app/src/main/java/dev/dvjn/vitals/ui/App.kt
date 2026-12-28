@@ -1,5 +1,6 @@
 package dev.dvjn.vitals.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -68,8 +69,8 @@ fun App(container: AppContainer, ui: UiState) {
 
 /**
  * One main screen, the sync and its sources, with the rest a step behind it:
- * Settings, Health Connect's permissions and the last error. Moving between them
- * is Material's shared axis, which the back gesture drives as it's made.
+ * Settings, Health Connect's permissions and the last error. Screens slide in and
+ * back out, and the back gesture drives the slide as it's made.
  */
 @Composable
 private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
@@ -82,7 +83,17 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
     }
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
-    NavHost(navController = nav, startDestination = Route.HOME) {
+    // Navigation's own back gesture shrinks the closing screen and then drops it; sliding both ways reads as one motion.
+    NavHost(
+        navController = nav,
+        startDestination = Route.HOME,
+        enterTransition = { slideIntoContainer(SlideDirection.Start) },
+        exitTransition = { slideOutOfContainer(SlideDirection.Start) },
+        popEnterTransition = { slideIntoContainer(SlideDirection.End) },
+        popExitTransition = { slideOutOfContainer(SlideDirection.End) },
+        predictivePopEnterTransition = { slideIntoContainer(SlideDirection.End) },
+        predictivePopExitTransition = { slideOutOfContainer(SlideDirection.End) },
+    ) {
         composable(Route.HOME) {
             HomeScreen(
                 container, ui, access, snackbar,
