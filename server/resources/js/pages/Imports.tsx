@@ -65,7 +65,7 @@ const accepts: Record<Kind, string[]> = {
 /** The most files one upload takes; more go in a zip. */
 const maxFiles = 20;
 
-const badge = 'inline-flex h-5 items-center rounded-sm px-1.5 font-display text-xs font-bold tracking-wider uppercase';
+const badge = 'inline-flex h-5 items-center px-1.5 font-display text-xs font-bold tracking-wider uppercase';
 
 const statuses: Record<Status, { label: string; look: string }> = {
     queued: { label: 'Queued', look: 'bg-soft text-mute' },
