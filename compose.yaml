@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: vitals
+      POSTGRES_USER: vitals
+      POSTGRES_PASSWORD: vitals
+    ports:
+      - "127.0.0.1:54320:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vitals", "-d", "vitals"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pgdata:

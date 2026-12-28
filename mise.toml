@@ -1,0 +1,71 @@
+[tools]
+air = "1.67.4"
+"github:laravel/cli-releases" = "0.5.5"
+go = "1.27.5"
+node = "24.23.0"
+
+[tasks.db]
+description = "Start local Postgres"
+run = "docker compose up -d --wait postgres"
+
+[tasks.dev]
+description = "Run the server, queue worker and Vite"
+dir = "server"
+depends = ["db", "dev:prepare"]
+run = "mise run dev:server ::: dev:queue ::: dev:vite"
+
+[tasks."dev:prepare"]
+description = "Install frontend packages, make an app key if there's none, and migrate"
+dir = "server"
+depends = ["db"]
+run = '''
+set -eu
+[ -d node_modules ] || npm ci
+grep -q '^APP_KEY=.' .env || go run . key:generate
+go run . migrate
+'''
+
+[tasks."dev:server"]
+description = "Run the web server, rebuilt by air on change"
+dir = "server"
+run = "exec air"
+
+[tasks."dev:queue"]
+description = "Run the queue worker, rebuilt by air on change"
+dir = "server"
+run = "exec air -tmp_dir storage/framework/air-queue -build.args_bin queue:work"
+
+[tasks."dev:vite"]
+description = "Run the Vite dev server"
+dir = "server"
+run = "exec npx --no vp dev"
+
+[tasks.check]
+description = "Run every check"
+depends = ["check:*"]
+
+[tasks."check:format"]
+description = "Check Go formatting"
+dir = "server"
+run = 'files="$(git ls-files -z "*.go" | xargs -0 gofmt -l)"; test -z "$files" || { echo "$files"; exit 1; }'
+
+[tasks."check:vet"]
+description = "Vet Go"
+dir = "server"
+run = "go vet ./..."
+
+[tasks."check:test"]
+description = "Run the Go tests"
+dir = "server"
+depends = ["db"]
+run = "go test ./..."
+
+[tasks."check:types"]
+description = "Typecheck the frontend"
+dir = "server"
+run = "npm run types:check"
+
+[tasks."check:lint"]
+description = "Lint and format-check the frontend"
+dir = "server"
+run = "npm run check"
