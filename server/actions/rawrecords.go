@@ -8,10 +8,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
-
-	"app/models"
 )
 
 type RawInput struct {
@@ -31,95 +29,131 @@ type RawResult struct {
 
 const deletedHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
-// StoreRawRecords stores a new revision of each record whose content differs from its latest revision.
+// StoreRawRecords stores a new revision of each record whose content differs
+// from its latest revision, in a single transaction. It reads the latest
+// revisions of the whole batch in one query and writes the new revisions in
+// another, so a large archive stores in batches of thousands. A record that
+// appears twice in a batch is compared with its earlier appearance.
 func StoreRawRecords(ctx context.Context, userID int64, source string, records []RawInput) (RawResult, error) {
+	if len(records) == 0 {
+		return RawResult{}, nil
+	}
 	return db.TransactionValue(ctx, func(ctx context.Context) (RawResult, error) {
-		var result RawResult
+		latest, err := latestRevisions(ctx, userID, source, records)
+		if err != nil {
+			return RawResult{}, err
+		}
 
+		var result RawResult
+		var rows []rawRow
 		for _, record := range records {
-			outcome, err := storeRawRecord(ctx, userID, source, record)
+			payload, hash, err := canonicalize(record)
 			if err != nil {
 				return RawResult{}, err
 			}
-
-			switch outcome {
-			case outcomeCreated:
-				result.Created++
-			case outcomeUpdated:
-				result.Updated++
-			case outcomeDeleted:
-				result.Deleted++
-			default:
+			key := rawKey{record.Kind, record.ExternalID}
+			last, exists := latest[key]
+			switch {
+			case exists && last.Hash == hash, !exists && record.Deleted:
 				result.Unchanged++
+				continue
+			case record.Deleted:
+				result.Deleted++
+			case exists:
+				result.Updated++
+			default:
+				result.Created++
 			}
+			revision := last.Revision + 1
+			latest[key] = revisionHash{Revision: revision, Hash: hash}
+			rows = append(rows, rawRow{
+				Kind: record.Kind, ExternalID: record.ExternalID, Revision: revision,
+				Deleted: record.Deleted, Payload: payload, ContentHash: hash, RecordedAt: record.RecordedAt,
+			})
 		}
 
-		return result, nil
+		return result, insertRevisions(ctx, userID, source, rows)
 	})
 }
 
-type outcome int
+type rawKey struct{ Kind, ExternalID string }
 
-const (
-	outcomeUnchanged outcome = iota
-	outcomeCreated
-	outcomeUpdated
-	outcomeDeleted
-)
+type revisionHash struct {
+	Revision int
+	Hash     string
+}
 
-func storeRawRecord(ctx context.Context, userID int64, source string, record RawInput) (outcome, error) {
-	payload, hash, err := canonicalize(record)
+// latestRevisions is the latest revision and content hash of each of the
+// records already stored.
+func latestRevisions(ctx context.Context, userID int64, source string, records []RawInput) (map[rawKey]revisionHash, error) {
+	type lookup struct {
+		K string `json:"k"`
+		E string `json:"e"`
+	}
+	seen := make(map[rawKey]bool, len(records))
+	keys := make([]lookup, 0, len(records))
+	for _, r := range records {
+		key := rawKey{r.Kind, r.ExternalID}
+		if !seen[key] {
+			seen[key] = true
+			keys = append(keys, lookup{r.Kind, r.ExternalID})
+		}
+	}
+	encoded, err := json.Marshal(keys)
 	if err != nil {
-		return outcomeUnchanged, err
+		return nil, err
 	}
 
-	latest, err := model.Query[models.RawRecord]().
-		WhereEq("user_id", userID).
-		WhereEq("source", source).
-		WhereEq("kind", record.Kind).
-		WhereEq("external_id", record.ExternalID).
-		OrderByDesc("revision").
-		First(ctx)
-	exists := err == nil
-	if err != nil && !db.IsNotFound(err) {
-		return outcomeUnchanged, err
+	type stored struct {
+		Kind        string
+		ExternalID  string
+		Revision    int
+		ContentHash string
 	}
-
-	if exists && latest.ContentHash == hash {
-		return outcomeUnchanged, nil
-	}
-	if !exists && record.Deleted {
-		return outcomeUnchanged, nil
-	}
-
-	revision := 1
-	if exists {
-		revision = latest.Revision + 1
-	}
-
-	err = model.Create(ctx, &models.RawRecord{
-		UserID:      userID,
-		Source:      source,
-		Kind:        record.Kind,
-		ExternalID:  record.ExternalID,
-		Revision:    revision,
-		Deleted:     record.Deleted,
-		Payload:     db.NewJSON(payload),
-		ContentHash: hash,
-		RecordedAt:  record.RecordedAt,
-	})
+	rows, err := db.Select[stored](ctx, `
+		select distinct on (kind, external_id) kind, external_id, revision, content_hash
+		from raw_records
+		where user_id = ? and source = ?
+			and (kind, external_id) in (select r.k, r.e from jsonb_to_recordset(?::jsonb) as r(k text, e text))
+		order by kind, external_id, revision desc`,
+		userID, source, string(encoded))
 	if err != nil {
-		return outcomeUnchanged, err
+		return nil, err
 	}
 
-	switch {
-	case record.Deleted:
-		return outcomeDeleted, nil
-	case exists:
-		return outcomeUpdated, nil
-	default:
-		return outcomeCreated, nil
+	latest := make(map[rawKey]revisionHash, len(keys))
+	for _, row := range rows {
+		latest[rawKey{row.Kind, row.ExternalID}] = revisionHash{Revision: row.Revision, Hash: row.ContentHash}
 	}
+	return latest, nil
+}
+
+type rawRow struct {
+	Kind        string          `json:"kind"`
+	ExternalID  string          `json:"external_id"`
+	Revision    int             `json:"revision"`
+	Deleted     bool            `json:"deleted"`
+	Payload     json.RawMessage `json:"payload"`
+	ContentHash string          `json:"content_hash"`
+	RecordedAt  *time.Time      `json:"recorded_at"`
+}
+
+// insertRevisions writes the rows in one statement. A deleted record's
+// payload is JSON null, which jsonb_to_recordset reads as SQL null.
+func insertRevisions(ctx context.Context, userID int64, source string, rows []rawRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		insert into raw_records (user_id, source, kind, external_id, revision, deleted, payload, content_hash, recorded_at, created_at)
+		select ?, ?, r.kind, r.external_id, r.revision, r.deleted, coalesce(r.payload, 'null'::jsonb), r.content_hash, r.recorded_at, ?
+		from jsonb_to_recordset(?::jsonb) as r(kind text, external_id text, revision int, deleted bool, payload jsonb, content_hash text, recorded_at timestamptz)`,
+		userID, source, date.Now(ctx), string(encoded))
+	return err
 }
 
 func canonicalize(record RawInput) (json.RawMessage, string, error) {
