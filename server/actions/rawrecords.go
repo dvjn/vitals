@@ -83,7 +83,7 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 		return result, insertRevisions(ctx, userID, source, rows)
 	})
 	if err == nil && result.Created+result.Updated+result.Deleted > 0 {
-		err = warehouse.ForgetCounts(ctx, userID)
+		err = db.AfterCommit(ctx, func(ctx context.Context) error { return warehouse.ForgetCounts(ctx, userID) })
 	}
 	return result, err
 }
