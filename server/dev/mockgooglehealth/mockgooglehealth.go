@@ -46,6 +46,10 @@ type Server struct {
 	// EveryDaysZones answers heart rate zones for every day asked for, as the
 	// API does, instead of those in Points.
 	EveryDaysZones bool
+	// PageCap is the most points the API puts in a page, whatever pageSize
+	// asks for, though its token goes on past all that pageSize covers, so
+	// the points between are lost to whoever follows it.
+	PageCap int
 	// AccessLifetime is how long an access token holds.
 	AccessLifetime time.Duration
 	// Throttle answers this many next API requests 429.
@@ -77,7 +81,7 @@ const HealthUserID = "1234567890"
 
 func New(cfg Config) *Server {
 	return &Server{
-		Config: cfg, Linked: true, Enabled: true, EveryDaysZones: true, Refuse: map[string]int{}, Points: map[string][]map[string]any{},
+		Config: cfg, Linked: true, Enabled: true, EveryDaysZones: true, PageCap: 5000, Refuse: map[string]int{}, Points: map[string][]map[string]any{},
 		AccessLifetime: time.Hour, Requests: map[string]int{}, Now: time.Now,
 		codes: map[string]code{}, access: map[string]accessToken{}, refresh: map[string]bool{},
 	}
@@ -383,8 +387,12 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 	offset, _ := strconv.Atoi(q.Get("pageToken"))
 	end := min(offset+size, len(matched))
-	body := map[string]any{"dataPoints": matched[min(offset, end):end]}
-	if end < len(matched) {
+	page := matched[min(offset, end):end]
+	if len(page) > s.PageCap {
+		page = page[:s.PageCap]
+	}
+	body := map[string]any{"dataPoints": page}
+	if end < len(matched) || min(offset, end)+len(page) < end {
 		body["nextPageToken"] = strconv.Itoa(end)
 	}
 	writeJSON(w, http.StatusOK, body)
@@ -513,7 +521,12 @@ func Point(dataType string, at time.Time) map[string]any {
 			"civilStartTime": civil(at), "civilEndTime": civil(end),
 		}
 	}
-	return map[string]any{"dataSource": device, camel(dataType): body}
+	point := map[string]any{"dataSource": device, camel(dataType): body}
+	if dataType == "respiratory-rate-sleep-summary" {
+		// The API names these points without their ids.
+		point["name"] = fmt.Sprintf("users/%s/dataTypes/%s/dataPoints/", HealthUserID, dataType)
+	}
+	return point
 }
 
 // HeartRate is a heart-rate sample.

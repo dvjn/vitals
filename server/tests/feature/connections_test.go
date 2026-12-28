@@ -116,11 +116,11 @@ func connectionOf(t *testing.T, client *laraveltest.Client, userID int64) models
 
 func googleRecords(t *testing.T, client *laraveltest.Client, kind string) int {
 	t.Helper()
-	n, err := db.Table("raw_records").WhereEq("source", "google_health").WhereEq("kind", kind).Count(client.Context())
+	n, err := db.SelectOne[int](client.Context(), "select count(distinct external_id) from raw_records where source = 'google_health' and kind = ?", kind)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return int(n)
+	return n
 }
 
 func TestTheConnectionsPageHintsAdminsWhenNothingIsConfigured(t *testing.T) {
@@ -338,6 +338,37 @@ func TestEveryDataTypeSyncsWithItsHistory(t *testing.T) {
 		if got := googleRecords(t, client, strings.ReplaceAll(dataType, "-", "_")); got != 2 {
 			t.Errorf("%s: %d records, want 2", dataType, got)
 		}
+	}
+}
+
+func TestPointsTheAPICutsOffAPageAreRead(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	google.PageCap = 40
+	now := client.Now().UTC().Truncate(time.Minute)
+	const each = 150
+	for _, start := range []time.Time{now, now.AddDate(0, 0, -20)} {
+		for i := range each {
+			// Two at a time, from two platforms.
+			at := start.Add(-time.Duration(i+1) * time.Minute)
+			other := mockgooglehealth.Steps(at, 7)
+			other["dataSource"] = map[string]any{"platform": "HEALTH_CONNECT"}
+			google.Points["steps"] = append(google.Points["steps"], mockgooglehealth.Steps(at, 5), other)
+			google.Points["heart-rate"] = append(google.Points["heart-rate"], mockgooglehealth.HeartRate(at, 60))
+		}
+	}
+
+	linkGoogle(t, client.ActingAs(&user), "")
+	if got := googleRecords(t, client, "steps"); got != 4*each {
+		t.Errorf("%d steps, want %d", got, 4*each)
+	}
+	if got := googleRecords(t, client, "heart_rate"); got != 2*each {
+		t.Errorf("%d heart rates, want %d", got, 2*each)
+	}
+	conn := connectionOf(t, client, user.ID)
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	if got := googleRecords(t, client, "steps"); got != 4*each {
+		t.Errorf("%d steps after another sync, want %d", got, 4*each)
 	}
 }
 

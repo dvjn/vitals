@@ -18,4 +18,5 @@ var All = []db.Migration{
 	{Name: "2026_12_22_000002_create_app_reports_table", Run: createAppReportsTable},
 	{Name: "2026_12_28_000000_add_position_to_imports_table", Run: addPositionToImportsTable},
 	{Name: "2026_12_28_000001_clear_raw_connection_errors", Run: clearRawConnectionErrors},
+	{Name: "2026_12_29_000000_read_google_health_gaps_again", Run: readGoogleHealthGapsAgain},
 }

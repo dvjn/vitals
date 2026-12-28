@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -317,6 +316,12 @@ type page struct {
 
 // read stores every point of the data type from from until until, or on
 // from when until is zero, a page at a time.
+//
+// The API cuts a page off at 5,000 points, whatever pageSize asks for, and its
+// token may go on past the points it cut. So after a page that isn't the last,
+// read asks again for the points up to the page's earliest instead, as the API
+// lists the newest first. Sessions and days keep to the tokens: they never
+// fill a page that far, and overlapping sessions have no single order in time.
 func (a *api) read(ctx context.Context, run *connections.Run, t dataType, from, until time.Time) error {
 	query := url.Values{"pageSize": {pageSize(t)}, "filter": {filter(t, from, until)}}
 	for {
@@ -338,8 +343,29 @@ func (a *api) read(ctx context.Context, run *connections.Run, t dataType, from, 
 		if p.NextPageToken == "" {
 			return nil
 		}
+		if next, ok := rest(t, records); ok && (until.IsZero() || next.Before(until)) {
+			until = next
+			query.Set("filter", filter(t, from, until))
+			query.Del("pageToken")
+			continue
+		}
 		query.Set("pageToken", p.NextPageToken)
 	}
+}
+
+// rest is where to end the filter for the points after a page listed newest
+// first: just past its earliest, whose second is read again as a filter's
+// times are whole seconds. It has none for a page that must go on by token.
+func rest(t dataType, page []actions.RawInput) (time.Time, bool) {
+	if (t.Shape != interval && t.Shape != sample) || len(page) == 0 {
+		return time.Time{}, false
+	}
+	for i, record := range page {
+		if record.RecordedAt == nil || i > 0 && record.RecordedAt.After(*page[i-1].RecordedAt) {
+			return time.Time{}, false
+		}
+	}
+	return page[len(page)-1].RecordedAt.Truncate(time.Second).Add(time.Second), true
 }
 
 func (a *api) list(ctx context.Context, t dataType, query url.Values) (page, error) {
@@ -423,7 +449,7 @@ func (o observed) time() (time.Time, bool) {
 }
 
 // key is what tells the point apart from others of its data source when it
-// has no name: its time, and its end for an interval.
+// has no id: its time, and its end for an interval.
 func (o observed) key() string {
 	switch {
 	case o.Interval != nil:
@@ -472,8 +498,9 @@ func rawRecord(t dataType, raw json.RawMessage) (actions.RawInput, error) {
 	if err != nil {
 		return actions.RawInput{}, err
 	}
-	id := path.Base(p.Name)
-	if p.Name == "" {
+	// Some types' points come with a name that lacks its last part, the id.
+	id := p.Name[strings.LastIndex(p.Name, "/")+1:]
+	if id == "" {
 		var source bytes.Buffer
 		if len(p.DataSource) > 0 {
 			if err := json.Compact(&source, p.DataSource); err != nil {
