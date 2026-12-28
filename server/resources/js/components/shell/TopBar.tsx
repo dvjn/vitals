@@ -1,0 +1,82 @@
+import { Link, router, usePage } from '@inertiajs/react';
+import { Activity, LogOut, Server, User, type LucideIcon } from 'lucide-react';
+import { Brand } from '@/components/Brand';
+import { Menu } from '@/components/ui/menu';
+import { buttonRing } from '@/components/ui/styles';
+import type { SharedProps } from '@/types';
+
+interface Tab {
+    href: string;
+    label: string;
+    icon: LucideIcon;
+    current: boolean;
+}
+
+/**
+ * The top of every signed-in page: the app's mark, its places as tabs
+ * (Home, Account, and Admin for instance admins), and the person's menu. Below
+ * `md` the tabs take a row of their own under the mark, sharing it equally; below
+ * `sm` they drop their icons.
+ */
+export function TopBar() {
+    const page = usePage<SharedProps>();
+    const { name, user } = page.props;
+    const path = page.url.split('?')[0];
+    const tabs: Tab[] = [
+        { href: '/', label: 'Home', icon: Activity, current: path === '/' },
+        { href: '/account', label: 'Account', icon: User, current: path.startsWith('/account') },
+        ...(user?.admin ? [{ href: '/admin', label: 'Admin', icon: Server, current: path.startsWith('/admin') }] : []),
+    ];
+    return (
+        <header className="flex min-h-bar flex-wrap items-center gap-x-6 border-b-2 border-fg">
+            <Link href="/" className={buttonRing}>
+                <Brand name={name} />
+            </Link>
+            <nav
+                aria-label="App"
+                className="order-3 flex w-full gap-1 px-1 pt-1 pb-3 md:order-none md:-mx-2 md:w-auto md:px-2 md:py-1"
+            >
+                {tabs.map((t) => (
+                    <Link
+                        key={t.href}
+                        href={t.href}
+                        aria-current={t.current ? 'page' : undefined}
+                        className={`flex h-control min-w-0 flex-1 items-center justify-center gap-1.5 px-2 type-display text-base sm:flex-none sm:px-4 sm:text-lg ${buttonRing} ${t.current ? 'bg-accent text-on-accent' : 'text-mute hover:bg-soft hover:text-fg'}`}
+                    >
+                        <t.icon size={16} aria-hidden="true" className="max-sm:hidden" />
+                        {t.label}
+                    </Link>
+                ))}
+            </nav>
+            <UserMenu />
+        </header>
+    );
+}
+
+function UserMenu() {
+    const { user } = usePage<SharedProps>().props;
+    if (!user) return null;
+    const initials = user.name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0])
+        .join('');
+    return (
+        <div className="ml-auto">
+            <Menu
+                align="end"
+                trigger={
+                    <button
+                        type="button"
+                        aria-label={`${user.name}, account menu`}
+                        className={`grid size-control cursor-pointer place-items-center bg-soft type-display text-base hover:bg-line data-open:bg-line ${buttonRing}`}
+                    >
+                        {initials || '?'}
+                    </button>
+                }
+                actions={[{ label: 'Sign Out', icon: LogOut, onSelect: () => router.post('/logout') }]}
+            />
+        </div>
+    );
+}

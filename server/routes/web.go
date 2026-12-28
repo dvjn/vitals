@@ -3,15 +3,64 @@ package routes
 import (
 	"net/http"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/account"
+	"app/handlers/accountpasswords"
+	"app/handlers/accounts"
+	"app/handlers/accountsignin"
+	"app/handlers/adminsignin"
+	"app/handlers/adminsigninnewaccounts"
+	"app/handlers/adminsigninpasswords"
+	"app/handlers/adminsigninprovider"
+	"app/handlers/adminuserpasswords"
+	"app/handlers/adminusers"
 	"app/handlers/home"
+	"app/handlers/oidcsessions"
+	"app/handlers/sessions"
+	"app/handlers/signinemails"
+	"app/handlers/signinpasswords"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
-	route.Get("/", home.Show)
+	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+		route.Get("/login", sessions.Create).Name("login")
+		route.Post("/login/email", signinemails.Store).
+			Middleware(middleware.ThrottlePerMinute(30).WithBucket("sign-in-email"))
+		route.Get("/login/password", signinpasswords.Create)
+		route.Post("/login", sessions.Store)
+		route.Post("/accounts", accounts.Store).
+			Middleware(middleware.ThrottlePerMinute(5).WithBucket("first-account"))
+	})
+	route.Post("/logout", sessions.Destroy)
+
+	route.Get("/auth/oidc", oidcsessions.Create).
+		Middleware(middleware.ThrottlePerMinute(15).WithBucket("oidc-start"))
+	route.Get("/auth/oidc/callback", oidcsessions.Store).
+		Middleware(middleware.ThrottlePerMinute(15).WithBucket("oidc-callback"))
+
+	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+		route.Get("/", home.Show).Name("home")
+		route.Get("/account", account.Edit)
+		route.Patch("/account", account.Update)
+		route.Get("/account/sign-in", accountsignin.Edit)
+		route.Put("/account/sign-in/password", accountpasswords.Update)
+		route.Redirect("/admin", "/admin/users")
+		route.Get("/admin/users", adminusers.Index)
+		route.Post("/admin/users", adminusers.Store)
+		route.Patch("/admin/users/{user}", adminusers.Update)
+		route.Delete("/admin/users/{user}", adminusers.Destroy)
+		route.Put("/admin/users/{user}/password", adminuserpasswords.Update)
+		route.Get("/admin/sign-in", adminsignin.Edit)
+		route.Put("/admin/sign-in/provider", adminsigninprovider.Update)
+		route.Delete("/admin/sign-in/provider", adminsigninprovider.Destroy)
+		route.Put("/admin/sign-in/passwords", adminsigninpasswords.Update)
+		route.Put("/admin/sign-in/new-accounts", adminsigninnewaccounts.Update)
+	})
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

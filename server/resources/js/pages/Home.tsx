@@ -1,5 +1,10 @@
-import { CentredShell } from '@/layouts/CentredShell';
+import { PageBody } from '@/components/PageBody';
+import { AppShell } from '@/layouts/AppShell';
 
 export default function Home() {
-    return <CentredShell title="Personal health warehouse" />;
+    return (
+        <AppShell title="Home">
+            <PageBody />
+        </AppShell>
+    );
 }
