@@ -26,11 +26,14 @@ export function Menu({
     empty,
     open,
     onOpenChange,
+    align,
     fit = false,
     shortcut,
 }: {
     /** A key that opens the menu from anywhere, focusing its first item. */
     shortcut?: string;
+    /** Which of the trigger's edges the menu lines up with. */
+    align?: 'start' | 'end';
     /** Inside the trigger's width, with a margin each side, such as under a full-width row. */
     fit?: boolean;
     trigger?: ReactElement;
@@ -44,10 +47,11 @@ export function Menu({
         <BaseMenu open={open} onOpenChange={onOpenChange && ((next) => onOpenChange(next))}>
             {trigger && <MenuTrigger render={trigger} shortcut={shortcut} />}
             <MenuContent
+                align={align}
                 collisionPadding={16}
                 alignOffset={fit ? 8 : undefined}
                 sideOffset={fit ? 8 : undefined}
-                className={`${popup} ${fade} text-left ${fit ? 'w-anchor-inset' : 'min-w-(--anchor-width)'}`}
+                className={`${popup} ${fade} text-left ${fit ? 'w-anchor-inset' : 'min-w-40'}`}
             >
                 {actions.length === 0 && empty && <p className="px-2 py-1.5 text-mute">{empty}</p>}
                 {actions.map((a) => (

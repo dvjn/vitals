@@ -65,16 +65,14 @@ function UserMenu() {
     return (
         <div className="ml-auto">
             <Menu
+                align="end"
                 trigger={
                     <button
                         type="button"
                         aria-label={`${user.name}, account menu`}
-                        className={`flex h-control cursor-pointer items-center gap-2 pr-2 hover:bg-soft data-open:bg-soft ${buttonRing}`}
+                        className={`grid size-control cursor-pointer place-items-center bg-soft type-display text-base hover:bg-line data-open:bg-line ${buttonRing}`}
                     >
-                        <span className="grid size-control place-items-center bg-soft type-display text-base">
-                            {initials || '?'}
-                        </span>
-                        <span className="max-w-40 truncate font-semibold max-sm:hidden">{user.name}</span>
+                        {initials || '?'}
                     </button>
                 }
                 actions={[{ label: 'Sign Out', icon: LogOut, onSelect: () => router.post('/logout') }]}
