@@ -13,6 +13,7 @@ export const accountSection: Section = {
     links: [
         { href: '/account', label: 'Profile' },
         { href: '/account/sign-in', label: 'Sign-in' },
+        { href: '/account/apps', label: 'Connected apps' },
     ],
 };
 

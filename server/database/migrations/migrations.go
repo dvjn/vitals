@@ -13,5 +13,7 @@ var All = []db.Migration{
 	{Name: "2026_12_21_000003_create_raw_records_table", Run: createRawRecordsTable},
 	{Name: "2026_12_21_000004_create_imports_table", Run: createImportsTable},
 	{Name: "2026_12_21_000005_create_raw_files_table", Run: createRawFilesTable},
+	{Name: "2026_12_22_000000_create_oauth_tables", Run: createOAuthTables},
+	{Name: "2026_12_22_000002_create_app_reports_table", Run: createAppReportsTable},
 	{Name: "2026_12_28_000000_add_position_to_imports_table", Run: addPositionToImportsTable},
 }
