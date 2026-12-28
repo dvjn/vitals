@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
@@ -39,7 +38,6 @@ import androidx.health.connect.client.HealthConnectClient
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.sync.SyncProgress
 import dev.dvjn.vitals.ui.theme.GroupCard
-import dev.dvjn.vitals.ui.theme.Mark
 import dev.dvjn.vitals.ui.theme.SectionTitle
 import dev.dvjn.vitals.ui.theme.StatusText
 import dev.dvjn.vitals.ui.theme.Tone
@@ -57,13 +55,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
 ) {
     Screen(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Mark(size = 24.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Vitals")
-            }
-        },
+        title = { Text("Vitals") },
         snackbar = snackbar,
         actions = { IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") } },
     ) {

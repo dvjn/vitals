@@ -106,5 +106,5 @@ val ColorScheme.accent: Color get() = if (surface.luminance() > 0.5f) VoltText e
 
 @Composable
 fun VitalsTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Typography, content = content)
+    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
 }
