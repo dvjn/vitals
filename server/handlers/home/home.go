@@ -40,18 +40,18 @@ func Show(r *web.Request) *web.Response {
 	}
 	loc := Timezone(r, where.TZ)
 
-	kinds, err := warehouse.Kinds(r, user.ID)
+	empty, err := warehouse.Empty(r, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
 	return inertia.Render("Home", inertia.Props{
-		"empty":    len(kinds) == 0,
+		"empty":    empty,
 		"timezone": loc.String(),
 		"highlights": func(ctx context.Context) (*warehouse.Highlights, error) {
-			return warehouse.ReadHighlights(ctx, user.ID, kinds, loc)
+			return warehouse.ReadHighlights(ctx, user.ID, loc)
 		},
 		"recent": func(ctx context.Context) ([]Shown, error) {
-			recent, err := activities.Recent(ctx, user.ID, ActivitySources(kinds), recentCount)
+			recent, err := activities.Recent(ctx, user.ID, recentCount)
 			if err != nil {
 				return nil, err
 			}
@@ -60,24 +60,19 @@ func Show(r *web.Request) *web.Response {
 	})
 }
 
-// ActivitySources is the sources the kinds hold activity files of.
-func ActivitySources(kinds []warehouse.Kind) []string {
-	var sources []string
-	for _, k := range kinds {
-		if k.Kind == "activity_file" {
-			sources = append(sources, k.Source)
-		}
-	}
-	return sources
-}
-
-// WithTracks reads each activity's track.
+// WithTracks reads each activity's track, with the heart rate the person's
+// devices recorded during it when its own holds none.
 func WithTracks(ctx context.Context, userID int64, list []activities.Activity) ([]Shown, error) {
 	out := make([]Shown, len(list))
 	for i, a := range list {
 		track, err := activities.Track(ctx, userID, a)
 		if err != nil {
 			return nil, err
+		}
+		if len(track.HeartRate) == 0 {
+			if track.HeartRate, err = activities.HeartRate(ctx, userID, a); err != nil {
+				return nil, err
+			}
 		}
 		out[i] = Shown{Activity: a, Route: track.Route, HeartRate: track.HeartRate, Speed: track.Speed}
 	}

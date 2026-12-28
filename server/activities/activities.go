@@ -1,6 +1,5 @@
-// Package activities reads a person's activities out of the raw store: one
-// per original activity file of any source, as its latest revision says,
-// named by the Strava archive's list when that holds it.
+// Package activities is a person's activities as pages show them: each named,
+// and with the track of its original file when there is one.
 package activities
 
 import (
@@ -12,15 +11,17 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/storage"
 
 	"app/archives"
+	"app/measures"
 )
 
-// Activity is one recorded activity. A value its file doesn't hold is nil.
+// Activity is one recorded activity. A value its source doesn't hold is nil.
 type Activity struct {
-	// ID is the SHA-256 of its original file.
+	// ID is its record's id at the source: the SHA-256 of an original file.
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Sport    string `json:"sport"`
@@ -32,111 +33,63 @@ type Activity struct {
 	TimerSeconds   *float64  `json:"timer_seconds"`
 	ElapsedSeconds *float64  `json:"elapsed_seconds"`
 	AscentMeters   *float64  `json:"ascent_m"`
-	AvgHeartRate   *int      `json:"avg_heart_rate"`
-	MaxHeartRate   *int      `json:"max_heart_rate"`
+	AvgHeartRate   *float64  `json:"avg_heart_rate"`
+	MaxHeartRate   *float64  `json:"max_heart_rate"`
 	HasGPS         bool      `json:"has_gps"`
 
-	file archives.FileRef
+	// format is its original file's, or empty without one.
+	format string
 }
 
-type summary struct {
-	Sport          string   `json:"sport"`
-	SubSport       string   `json:"sub_sport"`
-	StartTime      string   `json:"start_time"`
-	ElapsedSeconds *float64 `json:"elapsed_seconds"`
-	TimerSeconds   *float64 `json:"timer_seconds"`
-	DistanceMeters *float64 `json:"distance_m"`
-	AscentMeters   *float64 `json:"ascent_m"`
-	AvgHeartRate   *int     `json:"avg_heart_rate"`
-	MaxHeartRate   *int     `json:"max_heart_rate"`
-	HasGPS         bool     `json:"has_gps"`
-}
-
-// latest is the latest revision of each of a person's activity files from
-// the sources that isn't deleted and whose file could be read, newest first.
-// Its %s narrows the files by when they were recorded.
-const latest = `
-select external_id, payload from (
-	select distinct on (external_id) external_id, deleted, payload, recorded_at
-	from raw_records
-	where user_id = ? and source in (?) and kind = 'activity_file'%s
-	order by external_id, revision desc
-) latest
-where not deleted and recorded_at is not null and payload->'summary' is not null
-order by recorded_at desc limit ?`
-
-type row struct {
-	ExternalID string                   `json:"external_id"`
-	Payload    db.JSON[json.RawMessage] `json:"payload"`
-}
-
-// Recent is the person's latest activities from the sources, newest first.
-func Recent(ctx context.Context, userID int64, sources []string, limit int) ([]Activity, error) {
-	if len(sources) == 0 {
-		return []Activity{}, nil
-	}
-	rows, err := db.Select[row](ctx, fmt.Sprintf(latest, ""), userID, db.In(sources), limit)
+// Recent is the person's latest activities, newest first: one of each,
+// however many sources recorded it, by its original file when there is one.
+func Recent(ctx context.Context, userID int64, limit int) ([]Activity, error) {
+	recent, err := measures.Newest(ctx, userID, measures.Workout, date.Now(ctx).AddDate(0, 0, 1), limit, nil)
 	if err != nil {
 		return nil, err
 	}
-	return named(ctx, userID, rows)
-}
-
-// Between is the person's activities from the sources that started in
-// [from, to), newest first.
-func Between(ctx context.Context, userID int64, sources []string, from, to time.Time, limit int) ([]Activity, error) {
-	if len(sources) == 0 {
-		return []Activity{}, nil
+	sessions := make([]measures.Session, len(recent))
+	for i, o := range recent {
+		sessions[i] = o.Session
 	}
-	rows, err := db.Select[row](ctx, fmt.Sprintf(latest, " and recorded_at >= ? and recorded_at < ?"),
-		userID, db.In(sources), from, to, limit)
+	names, err := Names(ctx, userID, sessions)
 	if err != nil {
 		return nil, err
 	}
-	return named(ctx, userID, rows)
+	out := make([]Activity, len(sessions))
+	for i, s := range sessions {
+		elapsed := s.End.Sub(s.Start).Seconds()
+		out[i] = Activity{
+			ID: s.ExternalID, Name: names[i], Sport: s.Sport, SubSport: s.SubSport, Kind: measures.SportGroup(s.Sport),
+			StartTime: s.Start, DistanceMeters: s.DistanceMeters, TimerSeconds: s.MovingSeconds, ElapsedSeconds: &elapsed,
+			AscentMeters: s.AscentMeters, AvgHeartRate: s.AvgHeartRate, MaxHeartRate: s.MaxHeartRate, HasGPS: s.HasGPS,
+			format: s.FileFormat,
+		}
+	}
+	return out, nil
 }
 
-// named reads the rows and names each activity: by the Strava archive's
-// list when a row of it holds the file, else by the file's name.
-func named(ctx context.Context, userID int64, rows []row) ([]Activity, error) {
-	out := make([]Activity, 0, len(rows))
-	sums := make([]string, 0, len(rows))
-	for _, r := range rows {
-		var payload struct {
-			File    archives.FileRef `json:"file"`
-			Summary summary          `json:"summary"`
+// Names names each workout: by the Strava archive's list when that holds its
+// file, else by its file's name, its source's title or its sport.
+func Names(ctx context.Context, userID int64, sessions []measures.Session) ([]string, error) {
+	out := make([]string, len(sessions))
+	var sums []string
+	for i, s := range sessions {
+		switch {
+		case s.FileName != "":
+			out[i] = nameOfFile(s.FileName)
+			sums = append(sums, s.ExternalID)
+		case s.Title != "":
+			out[i] = s.Title
+		case s.Sport != "":
+			out[i] = sentence(s.Sport)
+		default:
+			out[i] = "Activity"
 		}
-		if err := json.Unmarshal(r.Payload.V, &payload); err != nil {
-			return nil, err
-		}
-		s := payload.Summary
-		start, err := time.Parse(time.RFC3339, s.StartTime)
-		if err != nil {
-			continue
-		}
-		a := Activity{
-			ID:             r.ExternalID,
-			Name:           nameOfFile(payload.File.Name),
-			Sport:          s.Sport,
-			SubSport:       s.SubSport,
-			Kind:           kindOf(s.Sport),
-			StartTime:      start,
-			DistanceMeters: s.DistanceMeters,
-			TimerSeconds:   s.TimerSeconds,
-			ElapsedSeconds: s.ElapsedSeconds,
-			AscentMeters:   s.AscentMeters,
-			AvgHeartRate:   s.AvgHeartRate,
-			MaxHeartRate:   s.MaxHeartRate,
-			HasGPS:         s.HasGPS,
-			file:           payload.File,
-		}
-		out = append(out, a)
-		sums = append(sums, r.ExternalID)
 	}
 	if len(sums) == 0 {
 		return out, nil
 	}
-
 	names, err := db.Select[struct {
 		File string `json:"file"`
 		Name string `json:"name"`
@@ -156,9 +109,9 @@ func named(ctx context.Context, userID int64, rows []row) ([]Activity, error) {
 	for _, n := range names {
 		byFile[n.File] = n.Name
 	}
-	for i := range out {
-		if name, ok := byFile[out[i].ID]; ok {
-			out[i].Name = name
+	for i, s := range sessions {
+		if name, ok := byFile[s.ExternalID]; ok && s.FileName != "" {
+			out[i] = name
 		}
 	}
 	return out, nil
@@ -183,19 +136,6 @@ func nameOfFile(name string) string {
 	return name
 }
 
-// kindOf groups a FIT, GPX or TCX sport name.
-func kindOf(sport string) string {
-	switch s := strings.ToLower(sport); {
-	case strings.Contains(s, "run"):
-		return "run"
-	case strings.Contains(s, "walk"), strings.Contains(s, "hik"):
-		return "walk"
-	case strings.Contains(s, "cycl"), strings.Contains(s, "bik"), strings.Contains(s, "rid"):
-		return "ride"
-	}
-	return "other"
-}
-
 // trackVersion names the shape of cached tracks; a change to Track bumps it,
 // so old ones are drawn again.
 const trackVersion = 1
@@ -208,6 +148,9 @@ func trackPath(userID int64, sum string) string {
 // kept on the default disk beside it; a file it can't draw keeps an empty
 // track, so it isn't read again. Without the original it's empty.
 func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, error) {
+	if a.format == "" {
+		return &archives.Track{}, nil
+	}
 	cached := trackPath(userID, a.ID)
 	missing, err := storage.Missing(ctx, cached)
 	if err != nil {
@@ -226,7 +169,7 @@ func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, erro
 	if err != nil {
 		return nil, err
 	}
-	if drawn, err := archives.ReadTrack(a.file.Format, original); err == nil {
+	if drawn, err := archives.ReadTrack(a.format, original); err == nil {
 		track = drawn
 	}
 	data, err := json.Marshal(track)
@@ -234,4 +177,50 @@ func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, erro
 		return nil, err
 	}
 	return track, storage.Put(ctx, cached, data)
+}
+
+// sentence is a source's word for a sport as a name: "Strength training".
+func sentence(sport string) string {
+	words := strings.ToLower(strings.ReplaceAll(sport, "_", " "))
+	return strings.ToUpper(words[:1]) + words[1:]
+}
+
+// mostSlices is the most slices of an activity its heart rate is averaged
+// over, none shorter than a minute.
+const mostSlices = 120
+
+// HeartRate is the heart rate the person's devices recorded during an
+// activity whose own record holds none, averaged over equal slices of its
+// time. A slice without readings takes its neighbour's.
+func HeartRate(ctx context.Context, userID int64, a Activity) ([]float64, error) {
+	if a.ElapsedSeconds == nil || *a.ElapsedSeconds < 120 {
+		return nil, nil
+	}
+	length := time.Duration(*a.ElapsedSeconds * float64(time.Second))
+	slices := min(mostSlices, int(length/time.Minute))
+	bounds := make([]time.Time, slices+1)
+	for i := range bounds {
+		bounds[i] = a.StartTime.UTC().Add(length * time.Duration(i) / time.Duration(slices))
+	}
+	totals, err := measures.Between(ctx, userID, measures.Find("heart_rate"), bounds, measures.Only{}, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float64, 0, slices)
+	before := 0
+	for _, all := range totals {
+		switch {
+		case len(all) > 0:
+			v := all[0].Value(measures.Avg)
+			for ; before > 0; before-- {
+				out = append(out, v)
+			}
+			out = append(out, v)
+		case len(out) > 0:
+			out = append(out, out[len(out)-1])
+		default:
+			before++
+		}
+	}
+	return out, nil
 }

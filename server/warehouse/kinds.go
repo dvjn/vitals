@@ -1,7 +1,7 @@
-// Package warehouse reads the raw store for drawing: which kinds of record a
-// person holds and when, and the highlights of the latest of them. It reads
-// stored values and plain aggregates of them (a day's sum, an average of
-// days), and no scores.
+// Package warehouse reads a person's raw records: which kinds they hold and
+// when, the records themselves, what a kind's look like, and plain aggregates
+// of any number in them. It also makes Home's highlights of their measures.
+// It reads stored values and plain aggregates of them, and no scores.
 package warehouse
 
 import (
@@ -21,40 +21,24 @@ type Kind struct {
 	Last   *time.Time `json:"last"`
 }
 
-// Kinds lists the kinds a person holds, by source and kind. It steps through
-// the store's index from one kind to the next, so it reads a few rows a kind
-// however many records there are.
-func Kinds(ctx context.Context, userID int64) ([]Kind, error) {
-	return db.Select[Kind](ctx, `
-		with recursive k as (
-			(select source, kind from raw_records where user_id = ? order by source, kind limit 1)
-			union all
-			select n.source, n.kind from k, lateral (
-				select source, kind from raw_records
-				where user_id = ? and (source, kind) > (k.source, k.kind)
-				order by source, kind limit 1
-			) n
-		)
+// Holds is the kind of a source, or nil when the person has no record of it.
+// It reads only that kind's ends of the store's index.
+func Holds(ctx context.Context, userID int64, source, kind string) (*Kind, error) {
+	rows, err := db.Select[Kind](ctx, `/* one kind */
 		select k.source, k.kind,
 			(select min(recorded_at) from raw_records r
-				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as first,
+				where r.user_id = k.user_id and r.source = k.source and r.kind = k.kind) as first,
 			(select max(recorded_at) from raw_records r
-				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as last
-		from k order by k.source, k.kind`, userID, userID, userID, userID)
+				where r.user_id = k.user_id and r.source = k.source and r.kind = k.kind) as last
+		from (select user_id, source, kind from raw_records
+			where user_id = ? and source = ? and kind = ? limit 1) k`, userID, source, kind)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
 }
 
-// current is one kind's records recorded in a span of time, as r: each at the
-// latest of its revisions recorded in the span, and not deleted. Its
-// placeholders are the person, source, kind, start and end. It reads only the
-// span's rows, through the store's index by time.
-const current = `(
-		select distinct on (external_id) external_id, deleted, payload, recorded_at
-		from raw_records
-		where user_id = ? and source = ? and kind = ? and recorded_at >= ? and recorded_at < ?
-		order by external_id, revision desc
-	) r where not r.deleted`
-
-// StartOfDay is midnight of the date ("2006-01-02") in the timezone.
-func StartOfDay(date string, loc *time.Location) (time.Time, error) {
-	return time.ParseInLocation(time.DateOnly, date, loc)
+// Empty says whether the person has no records.
+func Empty(ctx context.Context, userID int64) (bool, error) {
+	return db.SelectOne[bool](ctx, `select not exists (select 1 from raw_records where user_id = ?)`, userID)
 }

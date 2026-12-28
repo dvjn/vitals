@@ -2,107 +2,98 @@ package warehouse
 
 import (
 	"context"
-	"errors"
+	"regexp"
 	"strings"
 	"time"
 
 	"go.laravel.com/db"
+
+	"app/measures"
 )
 
-// MaxAggregateDays is the most days one aggregate reads.
-const MaxAggregateDays = 400
+// plainField is a part of a path that needs no quotes.
+var plainField = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// DayAggregate is one day's plain aggregates of a kind's values: how many
-// there are, and their sum, mean, lowest and highest. Count is of records
-// when no value is named.
-type DayAggregate struct {
-	Date  string   `json:"date"`
-	Count int64    `json:"count"`
-	Sum   *float64 `json:"sum,omitempty"`
-	Avg   *float64 `json:"avg,omitempty"`
-	Min   *float64 `json:"min,omitempty"`
-	Max   *float64 `json:"max,omitempty"`
+func quoted(field string) string {
+	if plainField.MatchString(field) {
+		return field
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(field) + `"`
 }
 
-// FieldPath is the SQL/JSON path of a top-level field of a payload.
-func FieldPath(field string) string {
-	return `$."` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(field) + `"`
-}
-
-// DailyAggregates aggregates a kind's values on each day from first to last
-// (dates, "2006-01-02") in the timezone, the days without values left out.
-// Its values are what the SQL/JSON path finds in each current record's
-// payload, read as numbers; a path that finds several values in a record,
-// such as "$.samples[*].beatsPerMinute", counts each. With no path it counts
-// records.
-func DailyAggregates(ctx context.Context, userID int64, source, kind, path, first, last string, loc *time.Location) ([]DayAggregate, error) {
-	start, err := StartOfDay(first, loc)
-	if err != nil {
-		return nil, errors.New("the first day must be a date, such as 2026-01-31")
+// Path is the SQL/JSON path of a field: a path as it is, and else a field's
+// name, with dots between those of nested ones.
+func Path(field string) string {
+	if strings.HasPrefix(field, "$") {
+		return field
 	}
-	end, err := StartOfDay(last, loc)
-	if err != nil {
-		return nil, errors.New("the last day must be a date, such as 2026-01-31")
-	}
-	var bounds []time.Time
-	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-		bounds = append(bounds, day)
-		if len(bounds) > MaxAggregateDays {
-			return nil, errors.New("a range is at most 400 days")
+	path := "$"
+	for part := range strings.SplitSeq(field, ".") {
+		name, each := strings.CutSuffix(part, "[*]")
+		path += "." + quoted(name)
+		if each {
+			path += "[*]"
 		}
 	}
-	if len(bounds) == 0 {
-		return nil, errors.New("the last day is before the first")
-	}
-	bounds = append(bounds, end.AddDate(0, 0, 1))
+	return path
+}
 
-	args := []any{userID, source, kind, bounds[0], bounds[len(bounds)-1]}
-	values, count := `(select null::float8 as x) n`, "count(*)"
+// ValidPath says whether Postgres reads the text as an SQL/JSON path. In a
+// transaction it's asked in a savepoint, which an invalid one rolls back.
+func ValidPath(ctx context.Context, path string) bool {
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		_, err := db.SelectOne[string](ctx, `select (?::text)::jsonpath::text`, path)
+		return err
+	})
+	return err == nil
+}
+
+// Aggregate is the plain aggregates of a kind's values in one stretch of
+// time. Records is how many records are in it, with a value or not.
+type Aggregate struct {
+	Records int64
+	Count   int64
+	Sum     *float64
+	Min     *float64
+	Max     *float64
+}
+
+// RawAggregates labels the statement of Aggregates.
+const RawAggregates = "raw aggregates"
+
+// Aggregates aggregates a kind's values in each stretch between the bounds.
+// Its values are what the SQL/JSON path finds in each current record's
+// payload, read as numbers; a path that finds several in a record counts
+// each. With no path it counts records.
+func Aggregates(ctx context.Context, userID int64, source, kind, path string, bounds []time.Time) ([]Aggregate, error) {
+	out := make([]Aggregate, len(bounds)-1)
+	args := []any{bounds}
+	values := `(select null::float8 as x) v`
 	if path != "" {
-		values = `jsonb_path_query(r.payload, (?::text || '.double()')::jsonpath, '{}', true) as v(j)
-			cross join lateral (select (v.j #>> '{}')::float8 as x) n`
-		count = "count(x)"
+		values = `(select (j #>> '{}')::float8 as x from jsonb_path_query(r.payload, (?::text || '.double()')::jsonpath, '{}', true) as j) v`
 		args = append(args, path)
 	}
-	args = append(args, bounds)
-	type day struct {
+	type row struct {
 		Bucket int
-		Count  int64
-		Sum    *float64
-		Avg    *float64
-		Min    *float64
-		Max    *float64
+		Aggregate
 	}
-	// A dense kind, such as heart rate every few seconds, holds millions of
-	// rows a year; a range too long for it fails fast rather than holding a
-	// connection.
-	rows, err := db.TransactionValue(ctx, func(ctx context.Context) ([]day, error) {
-		if _, err := db.Exec(ctx, `set local statement_timeout = '30s'`); err != nil {
-			return nil, err
-		}
-		return db.Select[day](ctx, `
-		select b.bucket, `+count+` as count, sum(x) as sum, avg(x) as avg, min(x) as min, max(x) as max
-		from (select r.* from `+current+`) r
-		cross join lateral `+values+`
-		cross join lateral (select width_bucket(r.recorded_at, ?::timestamptz[]) as bucket) b
-		group by b.bucket order by b.bucket`,
-			args...)
+	rows, err := measures.ByPage(ctx, func(ctx context.Context) ([]row, error) {
+		return db.Select[row](ctx, `/* `+RawAggregates+` */
+		select width_bucket(r.recorded_at, ?::timestamptz[]) as bucket, count(distinct r.id) as records,
+			count(v.x) as count, sum(v.x) as sum, min(v.x) as min, max(v.x) as max
+		from raw_records r left join lateral `+values+` on true
+		where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted
+			and r.recorded_at >= ? and r.recorded_at < ? and `+measures.IsLatest+`
+		group by 1`,
+			append(args, userID, source, kind, bounds[0], bounds[len(bounds)-1])...)
 	})
-	if err != nil && strings.Contains(err.Error(), "57014") {
-		return nil, errors.New("this kind has too many values to aggregate over that range in time; ask for fewer days")
-	}
 	if err != nil {
 		return nil, err
 	}
-	out := make([]DayAggregate, 0, len(rows))
-	for _, row := range rows {
-		if row.Bucket < 1 || row.Bucket >= len(bounds) || row.Count == 0 {
-			continue
+	for _, r := range rows {
+		if r.Bucket >= 1 && r.Bucket <= len(out) {
+			out[r.Bucket-1] = r.Aggregate
 		}
-		out = append(out, DayAggregate{
-			Date: bounds[row.Bucket-1].Format(time.DateOnly), Count: row.Count,
-			Sum: row.Sum, Avg: row.Avg, Min: row.Min, Max: row.Max,
-		})
 	}
 	return out, nil
 }

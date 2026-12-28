@@ -10,8 +10,10 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 
-	"app/warehouse"
+	"app/events"
+	"app/measures"
 )
 
 type RawInput struct {
@@ -35,12 +37,13 @@ const deletedHash = "00000000000000000000000000000000000000000000000000000000000
 // from its latest revision, in a single transaction. It reads the latest
 // revisions of the whole batch in one query and writes the new revisions in
 // another, so a large archive stores in batches of thousands. A record that
-// appears twice in a batch is compared with its earlier appearance.
+// appears twice in a batch is compared with its earlier appearance. The days
+// of what changed are noted in the same transaction, to be read into measures.
 func StoreRawRecords(ctx context.Context, userID int64, source string, records []RawInput) (RawResult, error) {
 	if len(records) == 0 {
 		return RawResult{}, nil
 	}
-	result, err := db.TransactionValue(ctx, func(ctx context.Context) (RawResult, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (RawResult, error) {
 		latest, err := latestRevisions(ctx, userID, source, records)
 		if err != nil {
 			return RawResult{}, err
@@ -48,6 +51,7 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 
 		var result RawResult
 		var rows []rawRow
+		var changed []measures.Changed
 		for _, record := range records {
 			payload, hash, err := canonicalize(record)
 			if err != nil {
@@ -73,6 +77,7 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 				// time finds it in place of the revisions it deletes.
 				recordedAt = last.RecordedAt
 			}
+			changed = append(changed, measures.Changed{Kind: record.Kind, Before: last.RecordedAt, After: recordedAt})
 			latest[key] = revisionHash{Revision: revision, Hash: hash, RecordedAt: recordedAt}
 			rows = append(rows, rawRow{
 				Kind: record.Kind, ExternalID: record.ExternalID, Revision: revision,
@@ -80,12 +85,17 @@ func StoreRawRecords(ctx context.Context, userID int64, source string, records [
 			})
 		}
 
-		return result, insertRevisions(ctx, userID, source, rows)
+		if len(rows) == 0 {
+			return result, nil
+		}
+		if err := insertRevisions(ctx, userID, source, rows); err != nil {
+			return RawResult{}, err
+		}
+		if err := measures.MarkStale(ctx, userID, source, changed); err != nil {
+			return RawResult{}, err
+		}
+		return result, event.Dispatch(ctx, events.RecordsStored{UserID: userID})
 	})
-	if err == nil && result.Created+result.Updated+result.Deleted > 0 {
-		err = db.AfterCommit(ctx, func(ctx context.Context) error { return warehouse.ForgetCounts(ctx, userID) })
-	}
-	return result, err
 }
 
 type rawKey struct{ Kind, ExternalID string }
@@ -155,9 +165,6 @@ type rawRow struct {
 // insertRevisions writes the rows in one statement. A deleted record's
 // payload is JSON null, which jsonb_to_recordset reads as SQL null.
 func insertRevisions(ctx context.Context, userID int64, source string, rows []rawRow) error {
-	if len(rows) == 0 {
-		return nil
-	}
 	encoded, err := json.Marshal(rows)
 	if err != nil {
 		return err

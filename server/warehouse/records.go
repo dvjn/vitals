@@ -5,145 +5,173 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
-	"go.laravel.com/cache"
 	"go.laravel.com/db"
+
+	"app/measures"
 )
 
-// KindCount is a kind a person holds with how many rows the store keeps of
-// it, every revision and tombstone included.
-type KindCount struct {
-	Source string     `json:"source"`
-	Kind   string     `json:"kind"`
-	Rows   int64      `json:"rows"`
-	First  *time.Time `json:"first"`
-	Last   *time.Time `json:"last"`
-}
-
-// countsFor is how long counted kinds are kept; storing records forgets them.
-const countsFor = 6 * time.Hour
-
-func countsKey(userID int64) string {
-	return fmt.Sprintf("warehouse:counts:%d", userID)
-}
-
-// Counts is Kinds with the rows of each. Counting reads every index entry of
-// the person's, which takes seconds for millions of rows, so the counts are
-// cached until records are stored.
-func Counts(ctx context.Context, userID int64) ([]KindCount, error) {
-	return cache.Remember(ctx, countsKey(userID), countsFor, func(ctx context.Context) ([]KindCount, error) {
-		kinds, err := Kinds(ctx, userID)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]KindCount, 0, len(kinds))
-		for _, k := range kinds {
-			rows, err := db.SelectOne[int64](ctx, `
-				select count(*) from raw_records where user_id = ? and source = ? and kind = ?`,
-				userID, k.Source, k.Kind)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, KindCount{Source: k.Source, Kind: k.Kind, Rows: rows, First: k.First, Last: k.Last})
-		}
-		return out, nil
-	})
-}
-
-// ForgetCounts drops a person's cached counts, as storing records changes them.
-func ForgetCounts(ctx context.Context, userID int64) error {
-	return cache.Forget(ctx, countsKey(userID))
-}
-
-// Record is the latest revision of a stored record.
+// Record is a stored record at its latest revision.
 type Record struct {
-	ID         string    `json:"id"`
-	RecordedAt time.Time `json:"recorded_at"`
-	Revision   int       `json:"revision"`
-	Payload    any       `json:"payload"`
+	ID         int64
+	Source     string
+	Kind       string
+	RecordedAt *time.Time
+	ReceivedAt time.Time
+	Revision   int
+	Deleted    bool
+	Payload    json.RawMessage
 }
 
 // Page is a page of records, and the cursor of the next when there's more.
 type Page struct {
-	Records []Record `json:"records"`
-	Next    string   `json:"next,omitempty"`
+	Records []Record
+	Next    string
+	// Empty is how many of them hold none of the fields asked for.
+	Empty int
 }
+
+// Query is which of a kind's records to read, and how.
+type Query struct {
+	Source string
+	Kind   string
+	// From and To bound when they were recorded; nil is unbounded.
+	From, To *time.Time
+	// Paths are the SQL/JSON paths of the fields to read in place of the
+	// whole payload.
+	Paths       []string
+	OldestFirst bool
+	Cursor      string
+	Limit       int
+	// Bytes is the most a page's payloads hold together, though a page has
+	// at least one record.
+	Bytes int
+}
+
+// besides is about what a record takes in a page besides its payload.
+const besides = 80
 
 // ErrCursor is a cursor that no page gave.
 var ErrCursor = errors.New("the cursor isn't one a page gave")
 
-// Records pages through one kind's records recorded in [from, to), oldest
-// first, each at its latest revision and without the deleted. It walks the
-// store's index by time from the cursor, so a page costs the same anywhere
-// in millions of rows.
-func Records(ctx context.Context, userID int64, source, kind string, from, to time.Time, cursor string, limit int) (Page, error) {
-	afterAt, afterID := from, ""
-	if cursor != "" {
-		var err error
-		if afterAt, afterID, err = decodeCursor(cursor); err != nil {
+// Records pages through one kind's records in order of when they were
+// recorded, without the deleted; those without a time are left out. It walks
+// the store's index by time from the cursor, so a page costs the same
+// anywhere in millions of rows.
+func Records(ctx context.Context, userID int64, q Query) (Page, error) {
+	where, order := "", "desc"
+	if q.OldestFirst {
+		order = "asc"
+	}
+	args := []any{}
+	payload := "r.payload"
+	if len(q.Paths) > 0 {
+		payload = `(select coalesce(jsonb_object_agg(f.path, case when jsonb_array_length(v.j) = 1 then v.j -> 0 else v.j end), '{}')
+			from unnest(?::text[]) as f(path)
+			cross join lateral (select jsonb_path_query_array(r.payload, f.path::jsonpath, '{}', true) as j) v
+			where jsonb_array_length(v.j) > 0)`
+		args = append(args, q.Paths)
+	}
+	args = append(args, userID, q.Source, q.Kind)
+	if q.From != nil {
+		where += " and r.recorded_at >= ?"
+		args = append(args, *q.From)
+	}
+	if q.To != nil {
+		where += " and r.recorded_at < ?"
+		args = append(args, *q.To)
+	}
+	if q.Cursor != "" {
+		at, id, err := decodeCursor(q.Cursor)
+		if err != nil {
 			return Page{}, err
 		}
+		if q.OldestFirst {
+			where += " and r.recorded_at >= ? and (r.recorded_at, r.id) > (?, ?)"
+		} else {
+			where += " and r.recorded_at <= ? and (r.recorded_at, r.id) < (?, ?)"
+		}
+		args = append(args, at, at, id)
 	}
 	rows, err := db.Select[struct {
-		ExternalID string
+		ID         int64
 		RecordedAt time.Time
+		CreatedAt  time.Time
 		Revision   int
 		Payload    db.JSON[json.RawMessage]
-	}](ctx, `
-		select r.external_id, r.recorded_at, r.revision, r.payload from (
-			select distinct on (recorded_at, external_id) external_id, recorded_at, revision, deleted, payload
-			from raw_records
-			where user_id = ? and source = ? and kind = ? and recorded_at >= ? and recorded_at < ?
-				and (recorded_at, external_id) > (?, ?)
-			order by recorded_at, external_id, revision desc
-		) r
-		where not r.deleted and not exists (
-			select 1 from raw_records n
-			where n.user_id = ? and n.source = ? and n.kind = ? and n.external_id = r.external_id and n.revision > r.revision
-		)
-		order by r.recorded_at, r.external_id
-		limit ?`,
-		userID, source, kind, afterAt, to, afterAt, afterID, userID, source, kind, limit+1)
+	}](ctx, `/* page of records */
+		select r.id, r.recorded_at, r.created_at, r.revision, `+payload+` as payload from raw_records r
+		where r.user_id = ? and r.source = ? and r.kind = ? and r.recorded_at is not null and not r.deleted`+where+`
+			and `+measures.IsLatest+`
+		order by r.recorded_at `+order+`, r.id `+order+` limit ?`,
+		append(args, q.Limit+1)...)
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Records: make([]Record, 0, min(len(rows), limit))}
+	page := Page{Records: make([]Record, 0, min(len(rows), q.Limit))}
+	bytes := 0
 	for i, row := range rows {
-		if i == limit {
-			last := page.Records[limit-1]
-			page.Next = encodeCursor(last.RecordedAt, last.ID)
+		bytes += len(row.Payload.V) + besides
+		if i == q.Limit || i > 0 && bytes > q.Bytes {
+			last := page.Records[i-1]
+			page.Next = encodeCursor(*last.RecordedAt, last.ID)
 			break
 		}
-		var payload any
-		decoder := json.NewDecoder(strings.NewReader(string(row.Payload.V)))
-		decoder.UseNumber()
-		if err := decoder.Decode(&payload); err != nil {
-			return Page{}, err
+		if len(q.Paths) > 0 && string(row.Payload.V) == "{}" {
+			page.Empty++
 		}
-		page.Records = append(page.Records, Record{ID: row.ExternalID, RecordedAt: row.RecordedAt, Revision: row.Revision, Payload: payload})
+		page.Records = append(page.Records, Record{ID: row.ID, Source: q.Source, Kind: q.Kind,
+			RecordedAt: &row.RecordedAt, ReceivedAt: row.CreatedAt, Revision: row.Revision, Payload: row.Payload.V})
 	}
 	return page, nil
 }
 
-func encodeCursor(at time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(at.UTC().Format(time.RFC3339Nano) + "\n" + id))
+// Find is the latest revision of the record that a revision with the id is
+// of, or nil when the person holds none.
+func Find(ctx context.Context, userID, id int64) (*Record, error) {
+	rows, err := db.Select[struct {
+		ID         int64
+		Source     string
+		Kind       string
+		RecordedAt *time.Time
+		CreatedAt  time.Time
+		Revision   int
+		Deleted    bool
+		Payload    db.JSON[json.RawMessage]
+	}](ctx, `/* one record */
+		select n.id, n.source, n.kind, n.recorded_at, n.created_at, n.revision, n.deleted, n.payload
+		from raw_records r join raw_records n on n.user_id = r.user_id and n.source = r.source
+			and n.kind = r.kind and n.external_id = r.external_id
+		where r.user_id = ? and r.id = ?
+		order by n.revision desc limit 1`, userID, id)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	r := rows[0]
+	return &Record{ID: r.ID, Source: r.Source, Kind: r.Kind, RecordedAt: r.RecordedAt, ReceivedAt: r.CreatedAt,
+		Revision: r.Revision, Deleted: r.Deleted, Payload: r.Payload.V}, nil
 }
 
-func decodeCursor(cursor string) (time.Time, string, error) {
+func encodeCursor(at time.Time, id int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(at.UTC().Format(time.RFC3339Nano) + "\n" + strconv.FormatInt(id, 10)))
+}
+
+func decodeCursor(cursor string) (time.Time, int64, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
-		return time.Time{}, "", ErrCursor
+		return time.Time{}, 0, ErrCursor
 	}
-	at, id, ok := strings.Cut(string(raw), "\n")
-	if !ok {
-		return time.Time{}, "", ErrCursor
-	}
+	at, id, _ := strings.Cut(string(raw), "\n")
 	t, err := time.Parse(time.RFC3339Nano, at)
 	if err != nil {
-		return time.Time{}, "", ErrCursor
+		return time.Time{}, 0, ErrCursor
 	}
-	return t, id, nil
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return time.Time{}, 0, ErrCursor
+	}
+	return t, n, nil
 }
