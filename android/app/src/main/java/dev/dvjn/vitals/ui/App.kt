@@ -28,7 +28,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.NavHost
@@ -36,7 +35,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.auth.AuthState
-import dev.dvjn.vitals.ui.theme.SharedAxis
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Where linking a provider in the Custom Tab ended: `dev.dvjn.vitals:/connections?provider=&result=`. */
@@ -84,15 +82,7 @@ private fun SignedIn(container: AppContainer, ui: UiState, serverUrl: String) {
     }
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
-    val density = LocalDensity.current
-    NavHost(
-        navController = nav,
-        startDestination = Route.HOME,
-        enterTransition = { SharedAxis.enter(density, forward = true) },
-        exitTransition = { SharedAxis.exit(density, forward = true) },
-        popEnterTransition = { SharedAxis.enter(density, forward = false) },
-        popExitTransition = { SharedAxis.exit(density, forward = false) },
-    ) {
+    NavHost(navController = nav, startDestination = Route.HOME) {
         composable(Route.HOME) {
             HomeScreen(
                 container, ui, access, snackbar,

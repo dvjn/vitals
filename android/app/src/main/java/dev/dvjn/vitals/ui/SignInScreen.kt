@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.openInTab
 import dev.dvjn.vitals.ui.theme.Mark
-import dev.dvjn.vitals.ui.theme.PrimaryButton
 import dev.dvjn.vitals.ui.theme.accent
 import kotlinx.coroutines.launch
 
@@ -94,15 +94,15 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
                 ),
             )
             Spacer(Modifier.height(16.dp))
-            PrimaryButton(
-                when {
-                    signingIn -> "Signing in…"
-                    starting -> "Finding server…"
-                    else -> "Sign in"
-                },
-                ::start,
-                enabled = server.isNotBlank() && !starting && !signingIn,
-            )
+            Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn) {
+                Text(
+                    when {
+                        signingIn -> "Signing in…"
+                        starting -> "Finding server…"
+                        else -> "Sign in"
+                    },
+                )
+            }
         }
     }
 }

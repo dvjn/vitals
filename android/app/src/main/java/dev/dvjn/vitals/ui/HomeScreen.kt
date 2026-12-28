@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,17 +33,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.sync.SyncProgress
 import dev.dvjn.vitals.ui.theme.GroupCard
 import dev.dvjn.vitals.ui.theme.Mark
-import dev.dvjn.vitals.ui.theme.PrimaryButton
-import dev.dvjn.vitals.ui.theme.QuietButton
 import dev.dvjn.vitals.ui.theme.SectionTitle
 import dev.dvjn.vitals.ui.theme.StatusText
 import dev.dvjn.vitals.ui.theme.Tone
@@ -99,12 +97,12 @@ private fun Status(container: AppContainer, access: AccessState, onError: () -> 
                 "Needs attention",
                 if (update) "Health Connect needs an update." else "Health Connect isn't installed.",
             ) {
-                PrimaryButton(if (update) "Update Health Connect" else "Get Health Connect", { openHealthConnectStore(context) })
+                Button(onClick = { openHealthConnectStore(context) }) { Text(if (update) "Update Health Connect" else "Get Health Connect") }
             }
         }
         a.allowed.isEmpty() -> StatusCard(Kind.Attention, "Needs attention", "Vitals can't read Health Connect yet.") {
             // After two refusals Health Connect stops asking; access is then given in its own settings.
-            PrimaryButton("Allow access", if (access.asked) ({ openHealthConnect(context) }) else access.request)
+            Button(onClick = if (access.asked) ({ openHealthConnect(context) }) else access.request) { Text("Allow access") }
         }
         p != null -> Syncing(p)
         state.lastError != null -> StatusCard(
@@ -113,9 +111,9 @@ private fun Status(container: AppContainer, access: AccessState, onError: () -> 
             "Sync failed ${formatWhenInline(state.lastErrorAt ?: state.lastRunAt)}.",
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PrimaryButton("Sync now", syncNow)
+                Button(onClick = syncNow) { Text("Sync now") }
                 if (state.lastErrorTrace != null) {
-                    QuietButton("Details", onError, color = MaterialTheme.colorScheme.onErrorContainer)
+                    TextButton(onClick = onError) { Text("Details") }
                 }
             }
         }
@@ -176,11 +174,10 @@ private fun StatusCard(kind: Kind, headline: String, supporting: String, action:
 @Composable
 private fun OnVoltButton(text: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    PrimaryButton(
-        text,
-        onClick,
+    Button(
+        onClick = onClick,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.onPrimaryContainer, contentColor = scheme.primaryContainer),
-    )
+    ) { Text(text) }
 }
 
 /**
@@ -190,9 +187,7 @@ private fun OnVoltButton(text: String, onClick: () -> Unit) {
 @Composable
 private fun rememberSyncNow(container: AppContainer): () -> Unit {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val haptics = LocalHapticFeedback.current
     return {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !container.askedNotifications) {
             container.askedNotifications = true
             ask.launch(Manifest.permission.POST_NOTIFICATIONS)
