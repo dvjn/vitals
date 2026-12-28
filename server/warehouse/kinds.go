@@ -1,7 +1,7 @@
-// Package warehouse reads the raw store for drawing: which kinds of record a
-// person holds and when, and the highlights of the latest of them. It reads
-// stored values and plain aggregates of them (a day's sum, an average of
-// days), and no scores.
+// Package warehouse reads a person's raw records: which kinds they hold and
+// when, the records themselves, what a kind's look like, and plain aggregates
+// of any number in them. It also makes Home's highlights of their measures.
+// It reads stored values and plain aggregates of them, and no scores.
 package warehouse
 
 import (
@@ -41,20 +41,4 @@ func Kinds(ctx context.Context, userID int64) ([]Kind, error) {
 			(select max(recorded_at) from raw_records r
 				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as last
 		from k order by k.source, k.kind`, userID, userID, userID, userID)
-}
-
-// current is one kind's records recorded in a span of time, as r: each at the
-// latest of its revisions recorded in the span, and not deleted. Its
-// placeholders are the person, source, kind, start and end. It reads only the
-// span's rows, through the store's index by time.
-const current = `(
-		select distinct on (external_id) external_id, deleted, payload, recorded_at
-		from raw_records
-		where user_id = ? and source = ? and kind = ? and recorded_at >= ? and recorded_at < ?
-		order by external_id, revision desc
-	) r where not r.deleted`
-
-// StartOfDay is midnight of the date ("2006-01-02") in the timezone.
-func StartOfDay(date string, loc *time.Location) (time.Time, error) {
-	return time.ParseInLocation(time.DateOnly, date, loc)
 }

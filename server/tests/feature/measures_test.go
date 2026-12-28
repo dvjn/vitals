@@ -1,0 +1,247 @@
+package feature_test
+
+import (
+	"testing"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+
+	"app/database/factories"
+	"app/jobs"
+	"app/measures"
+	"app/stopping"
+	"app/tests"
+)
+
+func phoneRow(kind, id, origin, start, end string, fields map[string]any) rawRow {
+	payload := map[string]any{
+		"startTime": start, "endTime": end, "endZoneOffset": "+00:00",
+		"metadata": map[string]any{"dataOrigin": map[string]any{"packageName": origin}},
+	}
+	for name, value := range fields {
+		payload[name] = value
+	}
+	return rawRow{kind: kind, id: id, at: start, payload: payload}
+}
+
+func phoneSteps(at, origin string, count int) rawRow {
+	return phoneRow("steps", origin+"@"+at, origin, at, at, map[string]any{"count": count})
+}
+
+// phoneSleep is light until the middle, awake for half an hour, then deep.
+func phoneSleep(id, start, end, middle string) rawRow {
+	at, _ := time.Parse(time.RFC3339, middle)
+	woken := at.Add(30 * time.Minute).Format(time.RFC3339)
+	stage := func(name, start, end string) map[string]any {
+		return map[string]any{"stageName": name, "startTime": start, "endTime": end}
+	}
+	return phoneRow("sleep_session", id, "com.example.band", start, end, map[string]any{
+		"stages": []any{stage("light", start, middle), stage("awake", middle, woken), stage("deep", woken, end)},
+	})
+}
+
+func phoneExercise(id, origin, sport, start, end string) rawRow {
+	return phoneRow("exercise_session", id, origin, start, end, map[string]any{"exerciseTypeName": sport})
+}
+
+func day(text string) time.Time {
+	at, err := time.Parse(time.DateOnly, text)
+	if err != nil {
+		panic(err)
+	}
+	return at
+}
+
+func dailyOf(t *testing.T, client *laraveltest.Client, userID int64, measure, first, last string) map[string]measures.Total {
+	t.Helper()
+	days, err := measures.Daily(client.Context(), userID, measures.Find(measure), day(first), day(last), measures.Only{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]measures.Total{}
+	for _, d := range days {
+		out[d.Date] = d.Totals[0]
+	}
+	return out
+}
+
+func countOf(t *testing.T, client *laraveltest.Client, query string, args ...any) int64 {
+	t.Helper()
+	n, err := db.SelectOne[int64](client.Context(), query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAMeasureHasOneUnitWhicheverSourceItCameFrom(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneRow("distance", "d", "com.example.band", "2026-03-01T08:00:00Z", "2026-03-01T08:01:00Z", map[string]any{"distance": map[string]any{"meters": 50}}),
+		phoneRow("heart_rate", "h", "com.example.band", "2026-03-01T08:00:00Z", "2026-03-01T08:01:00Z", map[string]any{"samples": []any{
+			map[string]any{"time": "2026-03-01T08:00:00Z", "beatsPerMinute": 60},
+			map[string]any{"time": "2026-03-01T08:00:30Z", "beatsPerMinute": 70},
+		}}))
+	storeRowsFrom(t, client, user.ID, "google_health",
+		rawRow{kind: "distance", at: "2026-03-02T08:00:00Z", payload: map[string]any{"distance": map[string]any{"millimeters": "70000"}}},
+		rawRow{kind: "weight", at: "2026-03-02T08:00:00Z", payload: map[string]any{"weight": map[string]any{"weightGrams": 71500}}})
+	storeRows(t, client, user.ID,
+		rawRow{kind: "fit.daily_activity_metrics", at: "2026-03-03T00:00:00Z", payload: map[string]any{"Distance (m)": "90.5", "Step count": ""}})
+
+	distance := dailyOf(t, client, user.ID, "distance", "2026-03-01", "2026-03-03")
+	if distance["2026-03-01"].Sum != 50 || distance["2026-03-02"].Sum != 70 || distance["2026-03-03"].Sum != 90.5 {
+		t.Fatalf("distance = %+v", distance)
+	}
+	if weight := dailyOf(t, client, user.ID, "weight", "2026-03-02", "2026-03-02"); weight["2026-03-02"].Sum != 71.5 {
+		t.Fatalf("weight = %+v", weight)
+	}
+	if hr := dailyOf(t, client, user.ID, "heart_rate", "2026-03-01", "2026-03-01")["2026-03-01"]; hr.Count != 2 || hr.Value(measures.Avg) != 65 || hr.Max != 70 {
+		t.Fatalf("heart rate = %+v", hr)
+	}
+	if steps := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-03"); len(steps) != 0 {
+		t.Fatalf("steps = %+v", steps)
+	}
+}
+
+func TestTotalsFollowRevisionsAndDeletions(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	row := func(at, count string) rawRow {
+		return rawRow{kind: "health.steps", id: "one", at: at, payload: map[string]any{"data source": "Band", "steps": count}}
+	}
+	storeRows(t, client, user.ID, steps("2026-03-01T08:01:00Z", "Band", "10"), row("2026-03-01T08:00:00Z", "100"))
+	storeRows(t, client, user.ID, row("2026-03-01T08:00:00Z", "150"))
+	if got := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-02"); got["2026-03-01"].Sum != 160 || got["2026-03-01"].Count != 2 {
+		t.Fatalf("after a revision: %+v", got)
+	}
+	// Moved to another day.
+	storeRows(t, client, user.ID, row("2026-03-02T08:00:00Z", "151"))
+	if got := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-02"); got["2026-03-01"].Sum != 10 || got["2026-03-02"].Sum != 151 {
+		t.Fatalf("after a move: %+v", got)
+	}
+	gone := row("2026-03-02T08:00:00Z", "150")
+	gone.deleted = true
+	storeRows(t, client, user.ID, gone)
+	if got := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-02"); len(got) != 1 {
+		t.Fatalf("after a deletion: %+v", got)
+	}
+	held, err := measures.Inventory(client.Context(), user.ID)
+	if err != nil || len(held) != 1 || held[0].Records != 1 || *held[0].First != "2026-03-01" || *held[0].Last != "2026-03-01" {
+		t.Fatalf("held = %+v, %v", held, err)
+	}
+}
+
+func TestADayIsReadFromTheOneOriginWithTheMost(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneSteps("2026-03-01T08:00:00Z", "com.example.band", 100),
+		phoneSteps("2026-03-01T08:00:00Z", "com.example.phone", 80),
+		phoneSteps("2026-03-02T08:00:00Z", "com.example.phone", 90))
+	storeRows(t, client, user.ID, steps("2026-03-01T08:00:00Z", "Band", "99"))
+
+	got := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-02")
+	if got["2026-03-01"].Sum != 100 || got["2026-03-01"].Origin != "com.example.band" || got["2026-03-02"].Origin != "com.example.phone" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestADatedValueKeepsItsDateInEveryTimezone(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		dailyRow("health.daily_resting_heart_rate", "2026-03-02", "beats per minute", "55"),
+		steps("2026-03-02T02:00:00Z", "Band", "7"))
+
+	loc, err := time.LoadLocation("Pacific/Honolulu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 3, 1, 0, 0, 0, 0, loc)
+	for measure, want := range map[string]string{"resting_heart_rate": "2026-03-02", "steps": "2026-03-01"} {
+		days, err := measures.Daily(client.Context(), user.ID, measures.Find(measure), first, first.AddDate(0, 0, 1), measures.Only{})
+		if err != nil || len(days) != 1 || days[0].Date != want {
+			t.Errorf("%s: %+v, %v", measure, days, err)
+		}
+	}
+}
+
+func TestRecordsOfOneWorkoutAreLinkedAndNoneIsLost(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeActivityFile(t, client, user.ID, "aaaa000000000000000000000000000000000000000000000000000000000000", 5000, false)
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneExercise("band", "com.fitbit.FitbitMobile", "running", "2024-03-01T06:00:10Z", "2024-03-01T06:31:00Z"),
+		phoneExercise("one", "com.example.app", "running", "2024-03-01T06:00:00Z", "2024-03-01T06:30:00Z"),
+		phoneExercise("two", "com.example.app", "running", "2024-03-01T06:00:21Z", "2024-03-01T06:30:00Z"),
+		// A walk that began as the run ended is its own.
+		phoneExercise("walk", "com.example.app", "walking", "2024-03-01T06:29:00Z", "2024-03-01T06:45:00Z"))
+
+	all, err := measures.Sessions(client.Context(), user.ID, measures.Workout, day("2024-03-01"), day("2024-03-02"))
+	if err != nil || len(all) != 2 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	run := all[1]
+	if all[0].Sport != "walking" || run.Kind != "activity_file" || len(run.Copies) != 3 || run.Copies[0].Origin != "com.fitbit.FitbitMobile" {
+		t.Fatalf("run = %+v", run)
+	}
+}
+
+func TestStagesStoredAfterTheirSleepAreReadIntoIt(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID, sleep("s", "STAGES", "2026-03-01T22:00:00Z", "2026-03-02T06:00:00Z", "420"))
+	// Stages after midnight UTC are parts of a sleep of the day before.
+	storeRows(t, client, user.ID, stage("s", "DEEP", "2026-03-02T01:00:00Z", "2026-03-02T01:30:00Z"))
+
+	all, err := measures.Sessions(client.Context(), user.ID, measures.Sleep, day("2026-03-02"), day("2026-03-03"))
+	if err != nil || len(all) != 1 || all[0].StageMinutes["deep"] != 30 || *all[0].AsleepMinutes != 420 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+}
+
+func TestARebuildReadsHistoryAndGoesOnAfterAStop(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		steps("2026-03-01T08:00:00Z", "Band", "10"), steps("2026-03-02T08:00:00Z", "Band", "20"),
+		rawRow{kind: "health.other", at: "2020-01-01T00:00:00Z", payload: map[string]any{"a": 1}})
+	// As it is before the first build, with a total no record gives any more.
+	for _, query := range []string{
+		`delete from measure_builds`, `delete from raw_days`, `delete from measure_totals`,
+		`insert into measure_totals select id, 'gone', now(), 'google-takeout', 'health.steps', '', 1, 1, 1, 1 from users`,
+	} {
+		if _, err := db.Exec(client.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stop := make(chan struct{})
+	close(stop)
+	if err := measures.ReadStale(stopping.With(client.Context(), stop), user.ID, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOf(t, client, `select count(*) from stale_days where rebuild`); n != 3 {
+		t.Fatalf("%d days left after a stop", n)
+	}
+	if n, err := measures.Unread(client.Context(), user.ID); err != nil || n != 3 {
+		t.Fatalf("unread = %d, %v", n, err)
+	}
+	if err := jobs.QueueMeasures(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-02"); got["2026-03-01"].Sum != 10 || got["2026-03-02"].Sum != 20 {
+		t.Fatalf("got %+v", got)
+	}
+	if n := countOf(t, client, `select count(*) from stale_days`) + countOf(t, client, `select count(*) from measure_totals where measure = 'gone'`); n != 0 {
+		t.Fatalf("%d rows left", n)
+	}
+	if n := countOf(t, client, `select count(*) from raw_days`); n != 3 {
+		t.Fatalf("raw_days = %d", n)
+	}
+	if people, err := measures.Waiting(client.Context()); err != nil || len(people) != 0 {
+		t.Fatalf("waiting = %v", people)
+	}
+}

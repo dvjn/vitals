@@ -16,7 +16,7 @@ export function Num({ value, unit, className = '' }: { value: string; unit?: str
     );
 }
 
-/** The summary values a file holds, in the order pages show them. */
+/** The summary values a source holds, in the order pages show them. */
 export function facts(a: Activity): [string, string, string?][] {
     const bpm = (v: number | null) => (v == null ? '–' : String(v));
     return [
@@ -28,7 +28,7 @@ export function facts(a: Activity): [string, string, string?][] {
     ];
 }
 
-/** An activity's heart rate and speed over its time, as downsampled from its file. */
+/** An activity's heart rate and speed over its time, averaged over slices of it. */
 export function Series({ activity: a }: { activity: Activity }) {
     const hr = a.heart_rate && a.heart_rate.length > 1 ? a.heart_rate : null;
     const speed = a.speed && a.speed.length > 1 ? a.speed : null;
@@ -106,7 +106,7 @@ function Missing({ label }: { label: string }) {
     return (
         <div className="flex flex-col gap-1.5">
             <Label>{label}</Label>
-            <p className="text-mute">Not in the file.</p>
+            <p className="text-mute">Not recorded.</p>
         </div>
     );
 }

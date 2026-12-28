@@ -24,6 +24,11 @@ type rawRow struct {
 
 func storeRows(t *testing.T, client *laraveltest.Client, userID int64, rows ...rawRow) {
 	t.Helper()
+	storeRowsFrom(t, client, userID, "google-takeout", rows...)
+}
+
+func storeRowsFrom(t *testing.T, client *laraveltest.Client, userID int64, source string, rows ...rawRow) {
+	t.Helper()
 	for _, row := range rows {
 		at, err := time.Parse(time.RFC3339, row.at)
 		if err != nil {
@@ -38,7 +43,7 @@ func storeRows(t *testing.T, client *laraveltest.Client, userID int64, rows ...r
 			id = row.kind + "@" + row.at
 		}
 		input := actions.RawInput{Kind: row.kind, ExternalID: id, RecordedAt: &at, Payload: payload, Deleted: row.deleted}
-		if _, err := actions.StoreRawRecords(client.Context(), userID, "google-takeout", []actions.RawInput{input}); err != nil {
+		if _, err := actions.StoreRawRecords(client.Context(), userID, source, []actions.RawInput{input}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +168,7 @@ func TestHomeShowsTheLatestNightsSleepWithItsStages(t *testing.T) {
 		AssertProp("highlights.sleep.average", 440).
 		AssertProp("highlights.sleep.recent.12", 440).
 		AssertPropCount("highlights.sleep.stages", 2).
-		AssertProp("highlights.sleep.stages.1.label", "DEEP").
+		AssertProp("highlights.sleep.stages.1.label", "deep").
 		AssertProp("highlights.sleep.stages.1.start", 3600).
 		AssertProp("highlights.sleep.stages.1.end", 5400)
 }
@@ -172,8 +177,48 @@ func TestHomeShowsTheLatestActivitiesWithoutReadingADay(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	for i := range 8 {
-		storeActivityFile(t, client, user.ID, fmt.Sprintf("%064d", i), 1000, false)
+		storeWorkout(t, client, user.ID, fmt.Sprintf("%064d", i), time.Date(2024, 3, 1+i, 6, 0, 0, 0, time.UTC))
 	}
 
-	client.ActingAs(&user).Get("/").AssertOK().AssertPropCount("recent", 6).AssertPropMissing("day")
+	client.ActingAs(&user).Get("/").AssertOK().AssertPropCount("recent", 6).
+		AssertProp("recent.0.start_time", "2024-03-08T06:00:00Z").AssertPropMissing("day")
+}
+
+func TestHomeIsCurrentFromAnySource(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		steps("2024-03-09T10:00:00Z", "Band", "300"),
+		dailyRow("health.daily_resting_heart_rate", "2024-03-09", "beats per minute", "60"),
+		sleep("old", "STAGES", "2024-03-08T22:00:00Z", "2024-03-09T06:00:00Z", "440"),
+	)
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneSteps("2024-03-10T10:00:00Z", "com.fitbit.FitbitMobile", 500),
+		phoneRow("heart_rate", "hr", "com.fitbit.FitbitMobile", "2024-03-10T07:10:00Z", "2024-03-10T07:11:00Z", map[string]any{
+			"samples": []any{map[string]any{"time": "2024-03-10T07:10:20Z", "beatsPerMinute": 101}}}),
+		phoneSleep("night", "2024-03-09T22:00:00Z", "2024-03-10T06:00:00Z", "2024-03-10T02:00:00Z"),
+		phoneExercise("walk", "com.example.band", "walking", "2024-03-10T07:00:00Z", "2024-03-10T07:30:00Z"),
+	)
+	storeRowsFrom(t, client, user.ID, "google_health", rawRow{kind: "daily_resting_heart_rate", at: "2024-03-10T00:00:00Z",
+		payload: map[string]any{"dailyRestingHeartRate": map[string]any{"beatsPerMinute": "57"}}})
+
+	client.ActingAs(&user).Get("/").AssertOK().
+		AssertProp("highlights.sleep.date", "2024-03-10").
+		AssertProp("highlights.sleep.source", "health_connect").
+		// Light until 02:00, awake for half an hour, then deep.
+		AssertProp("highlights.sleep.value", 450).
+		AssertPropCount("highlights.sleep.stages", 3).
+		AssertProp("highlights.sleep.average", 440).
+		AssertProp("highlights.metrics.0.value", 500).
+		AssertProp("highlights.metrics.0.average", 300).
+		AssertProp("highlights.metrics.0.origin", "Fitbit").
+		AssertProp("highlights.metrics.1.value", 57).
+		AssertProp("highlights.metrics.1.source", "google_health").
+		AssertPropCount("recent", 1).
+		AssertProp("recent.0.sport", "walking").
+		AssertProp("recent.0.name", "Walking").
+		AssertProp("recent.0.distance_m", nil).
+		AssertPropCount("recent.0.heart_rate", 30).
+		AssertProp("recent.0.heart_rate.0", 101).
+		AssertPropCount("recent.0.route", 0)
 }

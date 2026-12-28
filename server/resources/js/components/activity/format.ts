@@ -9,7 +9,7 @@ export const kindFill: Record<Kind, string> = {
     other: 'bg-other',
 };
 
-/** An activity as its file's stored summary has it; a value the file doesn't hold is null. */
+/** An activity as its source has it; a value the source doesn't hold is null. */
 export interface Activity {
     id: string;
     name: string;
@@ -31,7 +31,7 @@ export interface Activity {
     speed: number[] | null;
 }
 
-/** The sport as the file names it, with its sub-sport when that says more: "trail running". */
+/** The sport as the source names it, with its sub-sport when that says more: "trail running". */
 export function sportName(a: Pick<Activity, 'sport' | 'sub_sport'>): string {
     const words = (s: string) => s.toLowerCase().replaceAll('_', ' ');
     if (!a.sport) return 'activity';

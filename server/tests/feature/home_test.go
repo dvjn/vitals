@@ -73,6 +73,15 @@ func storeActivityFile(t *testing.T, client *laraveltest.Client, userID int64, i
 	storeActivityFileFrom(t, client, userID, "strava", "Track_"+id[:4]+".fit", id, distance, deleted)
 }
 
+func storeWorkout(t *testing.T, client *laraveltest.Client, userID int64, id string, start time.Time) {
+	t.Helper()
+	at := start.Format(time.RFC3339)
+	storeRowsFrom(t, client, userID, "strava", rawRow{kind: "activity_file", id: id, at: at, payload: map[string]any{
+		"file":    map[string]any{"sha256": id, "name": "Track_" + id[:4] + ".fit", "format": "fit"},
+		"summary": map[string]any{"sport": "running", "start_time": at, "distance_m": 1000, "elapsed_seconds": 1800},
+	}})
+}
+
 func storeActivityFileFrom(t *testing.T, client *laraveltest.Client, userID int64, source, name, id string, distance float64, deleted bool) {
 	t.Helper()
 	start := time.Date(2024, 3, 1, 6, 0, 0, 0, time.UTC)
@@ -148,9 +157,22 @@ func TestActivitiesComeFromEverySource(t *testing.T) {
 	storeActivityFile(t, client, user.ID, strava, 1000, false)
 	storeActivityFileFrom(t, client, user.ID, "google-takeout",
 		"2024-03-01T06_00_00.000+00_00_PT30M_Trail_Running.tcx", fit, 2000, false)
+	storeActivityFile(t, client, user.ID, strava, 0, true)
 
 	client.ActingAs(&user).Get("/").AssertOK().
-		AssertPropCount("recent", 2).
-		AssertProp("recent.0.name", "Track dddd").
-		AssertProp("recent.1.name", "Trail Running")
+		AssertPropCount("recent", 1).
+		AssertProp("recent.0.name", "Trail Running")
+}
+
+func TestHomeShowsAnActivityOfSeveralSourcesOnce(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	file := strings.Repeat("d", 64)
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneExercise("run", "com.example.band", "running", "2024-03-01T06:00:20Z", "2024-03-01T06:30:00Z"))
+	storeActivityFile(t, client, user.ID, file, 1000, false)
+
+	client.ActingAs(&user).Get("/").AssertOK().
+		AssertPropCount("recent", 1).
+		AssertProp("recent.0.id", file)
 }
