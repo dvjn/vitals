@@ -57,7 +57,9 @@ class HealthSync(
                 withContext(NonCancellable) { store.update { it.copy(runningSince = null) } }
                 throw e
             } catch (e: SignedOutException) {
-                SyncOutcome.Failed(e.message ?: "Signed out.", retry = false)
+                // Not a sync's failure to show after the next sign-in: the sign-in page says it.
+                store.update { it.copy(runningSince = null) }
+                return SyncOutcome.Failed(e.message ?: "Signed out.", retry = false)
             } catch (e: Throwable) {
                 Reporter.error(e, "sync")
                 trace = e.stackTraceToString()

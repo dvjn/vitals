@@ -2,9 +2,15 @@ package dev.dvjn.vitals.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,27 +39,38 @@ fun SettingsScreen(container: AppContainer, serverUrl: String, onBack: () -> Uni
 
     Page("Settings", onBack) {
         SectionTitle("Sync")
-        intervals.forEach { (value, label) ->
-            ListItem(
-                modifier = Modifier.selectable(selected = value == minutes, role = Role.RadioButton) {
-                    minutes = value
-                    container.syncMinutes = value
-                },
-                leadingContent = { RadioButton(selected = value == minutes, onClick = null) },
-            ) { Text(label) }
+        OutlinedCard {
+            intervals.forEach { (value, label) ->
+                ListItem(
+                    modifier = Modifier.selectable(selected = value == minutes, role = Role.RadioButton) {
+                        minutes = value
+                        container.syncMinutes = value
+                    },
+                    leadingContent = { RadioButton(selected = value == minutes, onClick = null) },
+                ) { Text(label) }
+            }
         }
         if (state.lastErrorTrace != null) {
-            ListItem(
-                modifier = Modifier.clickable(onClick = onError),
-                supportingContent = { Text(formatWhen(state.lastErrorAt)) },
-            ) { Text("Last error") }
+            OutlinedCard {
+                ListItem(
+                    modifier = Modifier.clickable(onClick = onError),
+                    leadingContent = { Icon(Icons.Filled.Warning, contentDescription = null) },
+                    supportingContent = { Text(formatWhen(state.lastErrorAt)) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                ) { Text("Last error") }
+            }
         }
-        HorizontalDivider()
         SectionTitle("Server")
-        ListItem(supportingContent = { Text(serverUrl.substringAfter("://")) }) { Text("Address") }
-        ListItem(
-            modifier = Modifier.clickable(enabled = !signingOut) { confirming = true },
-        ) { Text(if (signingOut) "Signing out…" else "Sign out") }
+        OutlinedCard {
+            ListItem(
+                leadingContent = { Icon(Icons.Filled.Home, contentDescription = null) },
+                supportingContent = { Text(serverUrl.substringAfter("://")) },
+            ) { Text("Address") }
+            ListItem(
+                modifier = Modifier.clickable(enabled = !signingOut) { confirming = true },
+                leadingContent = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+            ) { Text(if (signingOut) "Signing out…" else "Sign out") }
+        }
     }
 
     if (confirming) {
