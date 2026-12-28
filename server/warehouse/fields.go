@@ -31,13 +31,23 @@ type Field struct {
 
 // Fields reads the fields of a kind's latest records, with the latest itself.
 func Fields(ctx context.Context, userID int64, source, kind string) (fields []Field, latest *Record, read int, err error) {
-	rows, err := db.Select[struct {
+	type row struct {
 		ID      int64
 		Payload db.JSON[json.RawMessage]
-	}](ctx, `
-		select r.id, r.payload from raw_records r
-		where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted and `+measures.IsLatest+`
-		order by r.recorded_at desc nulls last limit ?`, userID, source, kind, sampled)
+	}
+	// The latest come straight off the store's index, which keeps those
+	// without a time apart: ordering both together would sort the whole kind.
+	latestOf := func(which string) ([]row, error) {
+		return db.Select[row](ctx, `/* latest records */
+			select r.id, r.payload from raw_records r
+			where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted and r.recorded_at `+which+`
+				and `+measures.IsLatest+`
+			order by r.recorded_at desc limit ?`, userID, source, kind, sampled)
+	}
+	rows, err := latestOf("is not null")
+	if err == nil && len(rows) == 0 {
+		rows, err = latestOf("is null")
+	}
 	if err != nil || len(rows) == 0 {
 		return nil, nil, 0, err
 	}

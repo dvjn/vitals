@@ -241,6 +241,32 @@ func Between(ctx context.Context, userID int64, m *Measure, bounds []time.Time, 
 	return out, nil
 }
 
+// RawTotals labels the statement that reads totals from the records.
+const RawTotals = "raw totals"
+
+// ByPage runs a query that reads a range of raw records with index scans
+// off, so that Postgres reads the range's pages in the table's order, many at
+// once. The readings of an hour may each be on a page of their own; an index
+// scan waits for those one by one, and takes many seconds when none is in
+// memory. The query mustn't need an index's order.
+func ByPage[T any](ctx context.Context, query func(context.Context) (T, error)) (T, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (T, error) {
+		set := func(to string) error {
+			_, err := db.Exec(ctx, `select set_config('enable_indexscan', ?, true)`, to)
+			return err
+		}
+		var none T
+		if err := set("off"); err != nil {
+			return none, err
+		}
+		out, err := query(ctx)
+		if err != nil {
+			return none, err
+		}
+		return out, set("on")
+	})
+}
+
 // raw reads the totals from the records themselves, each reading of a record
 // that holds many at its own time.
 func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][]Total, error) {
@@ -255,7 +281,8 @@ func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][
 			// A record of many readings may begin before the range.
 			path, value, at, since = r.Samples, `v.j -> '`+r.Value+`'`, `(v.j ->> '`+r.Time+`')::timestamptz`, from.Add(-time.Hour)
 		}
-		rows, err := db.Select[bucketRow](ctx, `
+		rows, err := ByPage(ctx, func(ctx context.Context) ([]bucketRow, error) {
+			return db.Select[bucketRow](ctx, `/* `+RawTotals+` */
 			select width_bucket(at, ?::timestamptz[]) as bucket, ? as source, ? as kind, origin,
 				count(*) as count, sum(x) as sum, min(x) as min, max(x) as max
 			from (
@@ -268,7 +295,8 @@ func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][
 			) v
 			where at >= ? and at < ?
 			group by 1, 4 order by 1, 4`,
-			bounds, r.Source, r.Kind, r.Factor, path, userID, r.Source, r.Kind, since, to, from, to)
+				bounds, r.Source, r.Kind, r.Factor, path, userID, r.Source, r.Kind, since, to, from, to)
+		})
 		if err != nil {
 			return nil, err
 		}

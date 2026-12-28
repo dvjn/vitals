@@ -125,15 +125,16 @@ func edits(a, b string) int {
 
 // kind finds a raw kind the person holds, or says which names are near.
 func (t tools) kind(ctx context.Context, source, kind string) (*warehouse.Kind, error) {
-	held, err := warehouse.Kinds(ctx, t.userID)
+	one, err := warehouse.Holds(ctx, t.userID, source, kind)
+	if err != nil || one != nil {
+		return one, err
+	}
+	held, err := measures.Inventory(ctx, t.userID)
 	if err != nil {
 		return nil, err
 	}
 	var sources, kinds, elsewhere []string
-	for i, k := range held {
-		if k.Source == source && k.Kind == kind {
-			return &held[i], nil
-		}
+	for _, k := range held {
 		if !slices.Contains(sources, k.Source) {
 			sources = append(sources, k.Source)
 		}
@@ -146,7 +147,11 @@ func (t tools) kind(ctx context.Context, source, kind string) (*warehouse.Kind, 
 	}
 	switch {
 	case len(held) == 0:
-		return nil, say("the warehouse holds no records yet")
+		note, err := t.building(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return nil, say("%s", strings.TrimSpace("the warehouse holds no records of that kind. "+note))
 	case len(kinds) == 0:
 		return nil, say("no source %q; the sources are %s", source, strings.Join(sources, ", "))
 	case len(elsewhere) > 0:

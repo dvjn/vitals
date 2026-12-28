@@ -11,13 +11,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.laravel.com/db"
 
+	"app/measures"
 	"app/models"
+	"app/warehouse"
 )
 
 const (
@@ -104,6 +107,22 @@ func say(format string, args ...any) error { return said(fmt.Sprintf(format, arg
 
 var errFailed = say("The warehouse couldn't answer that. Try again, or ask for less at a time.")
 
+var errSlow = say("The warehouse took too long to answer and stopped. Try the same call again; it's often quicker the second time.")
+
+// statementOf names the statement an error is of: by the comment it begins
+// with, else by its first words. It holds no values.
+func statementOf(err error) string {
+	query, ok := errors.AsType[*db.QueryError](err)
+	if !ok {
+		return ""
+	}
+	text := strings.Join(strings.Fields(query.SQL), " ")
+	if label, _, ok := strings.Cut(strings.TrimPrefix(text, "/* "), " */"); ok && strings.HasPrefix(text, "/* ") {
+		return label
+	}
+	return text[:min(len(text), 80)]
+}
+
 // add gives the server a tool. Its queries read one snapshot, and stop when
 // they take too long or the client goes away.
 func add[In, Out any](server *mcp.Server, request context.Context, name, title, description string, handle func(context.Context, In) (Out, error)) {
@@ -114,6 +133,7 @@ func add[In, Out any](server *mcp.Server, request context.Context, name, title, 
 		ctx, cancel := context.WithTimeout(ctx, callTime)
 		defer cancel()
 		defer context.AfterFunc(request, cancel)()
+		began := time.Now()
 		out, err := db.TransactionValue(ctx, func(ctx context.Context) (Out, error) {
 			if _, err := db.Exec(ctx, `select set_config('statement_timeout', ?, true)`, queryTime); err != nil {
 				var none Out
@@ -129,7 +149,13 @@ func add[In, Out any](server *mcp.Server, request context.Context, name, title, 
 			return nil, none, message
 		}
 		if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "57014" || errors.Is(err, context.DeadlineExceeded) {
-			return nil, none, say("That reads too many records in one go; ask for a shorter range.")
+			statement := statementOf(err)
+			slog.WarnContext(ctx, "an MCP tool ran out of time", "tool", name, "statement", statement, "took_ms", time.Since(began).Milliseconds())
+			asked, ok := any(in).(interface{ ranged() bool })
+			if ok && asked.ranged() && (statement == measures.RawTotals || statement == warehouse.RawAggregates) {
+				return nil, none, say("Reading that range's records took too long. Ask for a shorter range, or for a longer bucket of a measure.")
+			}
+			return nil, none, errSlow
 		}
 		if request.Err() == nil {
 			slog.ErrorContext(ctx, "an MCP tool failed", "tool", name, "error", err)

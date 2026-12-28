@@ -40,12 +40,12 @@ func Show(r *web.Request) *web.Response {
 	}
 	loc := Timezone(r, where.TZ)
 
-	kinds, err := warehouse.Kinds(r, user.ID)
+	empty, err := warehouse.Empty(r, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
 	return inertia.Render("Home", inertia.Props{
-		"empty":    len(kinds) == 0,
+		"empty":    empty,
 		"timezone": loc.String(),
 		"highlights": func(ctx context.Context) (*warehouse.Highlights, error) {
 			return warehouse.ReadHighlights(ctx, user.ID, loc)

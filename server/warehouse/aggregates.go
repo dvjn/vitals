@@ -58,6 +58,9 @@ type Aggregate struct {
 	Max     *float64
 }
 
+// RawAggregates labels the statement of Aggregates.
+const RawAggregates = "raw aggregates"
+
 // Aggregates aggregates a kind's values in each stretch between the bounds.
 // Its values are what the SQL/JSON path finds in each current record's
 // payload, read as numbers; a path that finds several in a record counts
@@ -70,17 +73,20 @@ func Aggregates(ctx context.Context, userID int64, source, kind, path string, bo
 		values = `(select (j #>> '{}')::float8 as x from jsonb_path_query(r.payload, (?::text || '.double()')::jsonpath, '{}', true) as j) v`
 		args = append(args, path)
 	}
-	rows, err := db.Select[struct {
+	type row struct {
 		Bucket int
 		Aggregate
-	}](ctx, `
+	}
+	rows, err := measures.ByPage(ctx, func(ctx context.Context) ([]row, error) {
+		return db.Select[row](ctx, `/* `+RawAggregates+` */
 		select width_bucket(r.recorded_at, ?::timestamptz[]) as bucket, count(distinct r.id) as records,
 			count(v.x) as count, sum(v.x) as sum, min(v.x) as min, max(v.x) as max
 		from raw_records r left join lateral `+values+` on true
 		where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted
 			and r.recorded_at >= ? and r.recorded_at < ? and `+measures.IsLatest+`
 		group by 1`,
-		append(args, userID, source, kind, bounds[0], bounds[len(bounds)-1])...)
+			append(args, userID, source, kind, bounds[0], bounds[len(bounds)-1])...)
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -21,24 +21,24 @@ type Kind struct {
 	Last   *time.Time `json:"last"`
 }
 
-// Kinds lists the kinds a person holds, by source and kind. It steps through
-// the store's index from one kind to the next, so it reads a few rows a kind
-// however many records there are.
-func Kinds(ctx context.Context, userID int64) ([]Kind, error) {
-	return db.Select[Kind](ctx, `
-		with recursive k as (
-			(select source, kind from raw_records where user_id = ? order by source, kind limit 1)
-			union all
-			select n.source, n.kind from k, lateral (
-				select source, kind from raw_records
-				where user_id = ? and (source, kind) > (k.source, k.kind)
-				order by source, kind limit 1
-			) n
-		)
+// Holds is the kind of a source, or nil when the person has no record of it.
+// It reads only that kind's ends of the store's index.
+func Holds(ctx context.Context, userID int64, source, kind string) (*Kind, error) {
+	rows, err := db.Select[Kind](ctx, `/* one kind */
 		select k.source, k.kind,
 			(select min(recorded_at) from raw_records r
-				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as first,
+				where r.user_id = k.user_id and r.source = k.source and r.kind = k.kind) as first,
 			(select max(recorded_at) from raw_records r
-				where r.user_id = ? and r.source = k.source and r.kind = k.kind) as last
-		from k order by k.source, k.kind`, userID, userID, userID, userID)
+				where r.user_id = k.user_id and r.source = k.source and r.kind = k.kind) as last
+		from (select user_id, source, kind from raw_records
+			where user_id = ? and source = ? and kind = ? limit 1) k`, userID, source, kind)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+// Empty says whether the person has no records.
+func Empty(ctx context.Context, userID int64) (bool, error) {
+	return db.SelectOne[bool](ctx, `select not exists (select 1 from raw_records where user_id = ?)`, userID)
 }

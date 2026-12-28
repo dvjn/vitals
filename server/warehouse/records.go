@@ -102,7 +102,7 @@ func Records(ctx context.Context, userID int64, q Query) (Page, error) {
 		CreatedAt  time.Time
 		Revision   int
 		Payload    db.JSON[json.RawMessage]
-	}](ctx, `
+	}](ctx, `/* page of records */
 		select r.id, r.recorded_at, r.created_at, r.revision, `+payload+` as payload from raw_records r
 		where r.user_id = ? and r.source = ? and r.kind = ? and r.recorded_at is not null and not r.deleted`+where+`
 			and `+measures.IsLatest+`
@@ -141,7 +141,7 @@ func Find(ctx context.Context, userID, id int64) (*Record, error) {
 		Revision   int
 		Deleted    bool
 		Payload    db.JSON[json.RawMessage]
-	}](ctx, `
+	}](ctx, `/* one record */
 		select n.id, n.source, n.kind, n.recorded_at, n.created_at, n.revision, n.deleted, n.payload
 		from raw_records r join raw_records n on n.user_id = r.user_id and n.source = r.source
 			and n.kind = r.kind and n.external_id = r.external_id

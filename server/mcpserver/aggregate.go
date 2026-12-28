@@ -29,6 +29,8 @@ type aggregateInput struct {
 	Sport    string `json:"sport,omitempty" jsonschema:"with the workouts measure, only this sport"`
 }
 
+func (in aggregateInput) ranged() bool { return in.From != "" }
+
 type aggregateOutput struct {
 	Measure  string     `json:"measure,omitempty"`
 	Unit     string     `json:"unit,omitempty"`
