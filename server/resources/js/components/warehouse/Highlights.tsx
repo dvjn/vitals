@@ -51,7 +51,7 @@ function Spark({ of: h, show, className = '' }: { of: Highlight; show: (v: numbe
             {h.recent.map((v, i) => (
                 <span
                     key={i}
-                    className={`min-w-0 flex-1 rounded-[1px] ${v == null ? 'h-px bg-line-strong' : `bg-current ${i === h.recent.length - 1 ? '' : 'opacity-35'}`}`}
+                    className={`min-w-0 flex-1 ${v == null ? 'h-px bg-line-strong' : `bg-current ${i === h.recent.length - 1 ? '' : 'opacity-35'}`}`}
                     style={v == null ? undefined : { height: `${hi > lo ? 20 + 80 * ((v - lo) / (hi - lo)) : 100}%` }}
                 />
             ))}
@@ -63,7 +63,7 @@ function Head({ of: h }: { of: Highlight }) {
     return (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2">
             <Label className="flex min-w-0 items-center gap-2 text-fg">
-                <span className={`size-2 flex-none slant bg-current ${metricText[h.metric]}`} />
+                <span className={`size-2 flex-none bg-current ${metricText[h.metric]}`} />
                 <span className="truncate">{h.label}</span>
             </Label>
             <span className="flex-none text-meta text-mute">{shortDate(h.date)}</span>
@@ -132,7 +132,7 @@ function Night({ sleep, timezone, className = '' }: { sleep: Sleep; timezone: st
                         {stages.map((s, i) => (
                             <span
                                 key={i}
-                                className={`absolute rounded-[1px] ${stageOrder[s.row]}`}
+                                className={`absolute ${stageOrder[s.row]}`}
                                 style={{
                                     left: `${(s.start / length) * 100}%`,
                                     width: `${((s.end - s.start) / length) * 100}%`,
@@ -146,7 +146,7 @@ function Night({ sleep, timezone, className = '' }: { sleep: Sleep; timezone: st
                         {stageNames.map((name, row) => (
                             <div key={name} className="min-w-0">
                                 <dt className="flex items-center gap-1.5 type-label text-[0.6875rem]">
-                                    <span className={`size-2 flex-none slant ${stageOrder[row]}`} />
+                                    <span className={`size-2 flex-none ${stageOrder[row]}`} />
                                     <span className="truncate">{name}</span>
                                 </dt>
                                 <dd>
