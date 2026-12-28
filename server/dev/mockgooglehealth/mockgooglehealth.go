@@ -43,6 +43,9 @@ type Server struct {
 	Refuse map[string]int
 	// Points holds each data type's points, by the data type's name.
 	Points map[string][]map[string]any
+	// EveryDaysZones answers heart rate zones for every day asked for, as the
+	// API does, instead of those in Points.
+	EveryDaysZones bool
 	// AccessLifetime is how long an access token holds.
 	AccessLifetime time.Duration
 	// Throttle answers this many next API requests 429.
@@ -74,7 +77,7 @@ const HealthUserID = "1234567890"
 
 func New(cfg Config) *Server {
 	return &Server{
-		Config: cfg, Linked: true, Enabled: true, Refuse: map[string]int{}, Points: map[string][]map[string]any{},
+		Config: cfg, Linked: true, Enabled: true, EveryDaysZones: true, Refuse: map[string]int{}, Points: map[string][]map[string]any{},
 		AccessLifetime: time.Hour, Requests: map[string]int{}, Now: time.Now,
 		codes: map[string]code{}, access: map[string]accessToken{}, refresh: map[string]bool{},
 	}
@@ -334,7 +337,23 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var matched []map[string]any
-	for _, p := range s.Points[dataType] {
+	points := s.Points[dataType]
+	if dataType == "daily-heart-rate-zones" && s.EveryDaysZones {
+		first, last := time.Date(1778, 1, 1, 0, 0, 0, 0, time.UTC), s.Now().UTC()
+		for _, b := range bounds {
+			if b.op == ">=" && b.value.After(first) {
+				first = b.value
+			}
+			if b.op == "<" && b.value.Before(last) {
+				last = b.value
+			}
+		}
+		points = nil
+		for day := last.Truncate(24 * time.Hour); !day.Before(first); day = day.AddDate(0, 0, -1) {
+			points = append(points, Point(dataType, day))
+		}
+	}
+	for _, p := range points {
 		at, ok := pointValue(p[field], path)
 		if !ok {
 			continue

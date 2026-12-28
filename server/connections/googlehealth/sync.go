@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 
 	"app/actions"
 	"app/connections"
@@ -49,6 +50,9 @@ type dataType struct {
 	Shape  shape
 	Scope  string
 	Window time.Duration
+	// Derived is a type the API works out for any day asked for, centuries
+	// back, whether or not the person has data then.
+	Derived bool
 }
 
 const day = 24 * time.Hour
@@ -56,35 +60,35 @@ const day = 24 * time.Hour
 // dataTypes is every data type of the granted read scopes that the v4 API
 // lists. Each is synced only when its scope was granted.
 var dataTypes = []dataType{
-	{"steps", "steps", interval, scopeActivity, 30 * day},
-	{"distance", "distance", interval, scopeActivity, 30 * day},
-	{"active-zone-minutes", "activeZoneMinutes", interval, scopeActivity, 30 * day},
-	{"active-minutes", "activeMinutes", interval, scopeActivity, 30 * day},
-	{"active-energy-burned", "activeEnergyBurned", interval, scopeActivity, 30 * day},
-	{"time-in-heart-rate-zone", "timeInHeartRateZone", interval, scopeActivity, 30 * day},
-	{"sedentary-period", "sedentaryPeriod", interval, scopeActivity, 90 * day},
-	{"altitude", "altitude", interval, scopeActivity, 90 * day},
-	{"swim-lengths-data", "swimLengthsData", interval, scopeActivity, 365 * day},
-	{"vo2-max", "vo2Max", sample, scopeActivity, 365 * day},
-	{"run-vo2-max", "runVo2Max", sample, scopeActivity, 365 * day},
-	{"daily-vo2-max", "dailyVo2Max", daily, scopeActivity, 365 * day},
-	{"exercise", "exercise", exerciseSession, scopeActivity, 90 * day},
-	{"heart-rate", "heartRate", sample, scopeMetrics, 3 * day},
-	{"heart-rate-variability", "heartRateVariability", sample, scopeMetrics, 90 * day},
-	{"oxygen-saturation", "oxygenSaturation", sample, scopeMetrics, 30 * day},
-	{"respiratory-rate-sleep-summary", "respiratoryRateSleepSummary", sample, scopeMetrics, 365 * day},
-	{"weight", "weight", sample, scopeMetrics, 365 * day},
-	{"body-fat", "bodyFat", sample, scopeMetrics, 365 * day},
-	{"height", "height", sample, scopeMetrics, 365 * day},
-	{"core-body-temperature", "coreBodyTemperature", sample, scopeMetrics, 365 * day},
-	{"blood-glucose", "bloodGlucose", sample, scopeMetrics, 365 * day},
-	{"daily-resting-heart-rate", "dailyRestingHeartRate", daily, scopeMetrics, 365 * day},
-	{"daily-heart-rate-variability", "dailyHeartRateVariability", daily, scopeMetrics, 365 * day},
-	{"daily-heart-rate-zones", "dailyHeartRateZones", daily, scopeMetrics, 365 * day},
-	{"daily-oxygen-saturation", "dailyOxygenSaturation", daily, scopeMetrics, 365 * day},
-	{"daily-respiratory-rate", "dailyRespiratoryRate", daily, scopeMetrics, 365 * day},
-	{"daily-sleep-temperature-derivations", "dailySleepTemperatureDerivations", daily, scopeMetrics, 365 * day},
-	{"sleep", "sleep", sleepSession, scopeSleep, 90 * day},
+	{"steps", "steps", interval, scopeActivity, 30 * day, false},
+	{"distance", "distance", interval, scopeActivity, 30 * day, false},
+	{"active-zone-minutes", "activeZoneMinutes", interval, scopeActivity, 30 * day, false},
+	{"active-minutes", "activeMinutes", interval, scopeActivity, 30 * day, false},
+	{"active-energy-burned", "activeEnergyBurned", interval, scopeActivity, 30 * day, false},
+	{"time-in-heart-rate-zone", "timeInHeartRateZone", interval, scopeActivity, 30 * day, false},
+	{"sedentary-period", "sedentaryPeriod", interval, scopeActivity, 90 * day, false},
+	{"altitude", "altitude", interval, scopeActivity, 90 * day, false},
+	{"swim-lengths-data", "swimLengthsData", interval, scopeActivity, 365 * day, false},
+	{"vo2-max", "vo2Max", sample, scopeActivity, 365 * day, false},
+	{"run-vo2-max", "runVo2Max", sample, scopeActivity, 365 * day, false},
+	{"daily-vo2-max", "dailyVo2Max", daily, scopeActivity, 365 * day, false},
+	{"exercise", "exercise", exerciseSession, scopeActivity, 90 * day, false},
+	{"heart-rate", "heartRate", sample, scopeMetrics, 3 * day, false},
+	{"heart-rate-variability", "heartRateVariability", sample, scopeMetrics, 90 * day, false},
+	{"oxygen-saturation", "oxygenSaturation", sample, scopeMetrics, 30 * day, false},
+	{"respiratory-rate-sleep-summary", "respiratoryRateSleepSummary", sample, scopeMetrics, 365 * day, false},
+	{"weight", "weight", sample, scopeMetrics, 365 * day, false},
+	{"body-fat", "bodyFat", sample, scopeMetrics, 365 * day, false},
+	{"height", "height", sample, scopeMetrics, 365 * day, false},
+	{"core-body-temperature", "coreBodyTemperature", sample, scopeMetrics, 365 * day, false},
+	{"blood-glucose", "bloodGlucose", sample, scopeMetrics, 365 * day, false},
+	{"daily-resting-heart-rate", "dailyRestingHeartRate", daily, scopeMetrics, 365 * day, false},
+	{"daily-heart-rate-variability", "dailyHeartRateVariability", daily, scopeMetrics, 365 * day, false},
+	{"daily-heart-rate-zones", "dailyHeartRateZones", daily, scopeMetrics, 365 * day, true},
+	{"daily-oxygen-saturation", "dailyOxygenSaturation", daily, scopeMetrics, 365 * day, false},
+	{"daily-respiratory-rate", "dailyRespiratoryRate", daily, scopeMetrics, 365 * day, false},
+	{"daily-sleep-temperature-derivations", "dailySleepTemperatureDerivations", daily, scopeMetrics, 365 * day, false},
+	{"sleep", "sleep", sleepSession, scopeSleep, 90 * day, false},
 }
 
 // Trailing is how far back every sync reads again, for points the person's
@@ -154,24 +158,9 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 		cursors[t.Name] = c
 	}
 
-	more := false
-	for _, t := range types {
-		c := cursors[t.Name]
-		for c != nil && !c.Done {
-			if !date.Now(ctx).Before(run.Deadline) {
-				more = true
-				break
-			}
-			if err := a.backfill(ctx, run, t, c); err != nil {
-				if err := fail(t, err); err != nil {
-					return false, err
-				}
-				break
-			}
-			if err := run.SaveCursor(ctx, t.Name, c); err != nil {
-				return false, err
-			}
-		}
+	more, err := a.history(ctx, run, types, cursors, fail)
+	if err != nil {
+		return false, err
 	}
 	switch len(failed) {
 	case 0:
@@ -182,6 +171,84 @@ func (Provider) Sync(ctx context.Context, run *connections.Run) (bool, error) {
 	// A failed type waits for the next sync rather than asking for a run of
 	// its own, so one the API always refuses doesn't keep runs coming.
 	return more, &connections.Incomplete{Missing: failed}
+}
+
+// oldest is as far back as any history is read.
+var oldest = time.Unix(0, 0).UTC()
+
+// history reads the types' history a window of each at a time, so a long one
+// holds up no other, and says whether the run's deadline left any unread.
+// Then come the derived types, back to the person's earliest other record.
+func (a *api) history(ctx context.Context, run *connections.Run, types []dataType, cursors map[string]*cursor, fail func(dataType, error) error) (more bool, err error) {
+	for _, derived := range []bool{false, true} {
+		var unread []dataType
+		for _, t := range types {
+			if c := cursors[t.Name]; t.Derived == derived && c != nil && !c.Done {
+				unread = append(unread, t)
+			}
+		}
+		if len(unread) == 0 {
+			continue
+		}
+		floor := oldest
+		if derived {
+			if floor, err = earliest(ctx, run); err != nil {
+				return false, err
+			}
+		}
+		for len(unread) > 0 {
+			var left []dataType
+			for _, t := range unread {
+				if !date.Now(ctx).Before(run.Deadline) {
+					return true, nil
+				}
+				c := cursors[t.Name]
+				if err := a.backfill(ctx, run, t, c, floor); err != nil {
+					if err := fail(t, err); err != nil {
+						return false, err
+					}
+					continue
+				}
+				if err := run.SaveCursor(ctx, t.Name, c); err != nil {
+					return false, err
+				}
+				if !c.Done {
+					left = append(left, t)
+				}
+			}
+			unread = left
+		}
+	}
+	return false, nil
+}
+
+// earliest is the day of the person's earliest record of the types that
+// aren't derived, or now without any. Each type's is the first entry of its
+// part of the index.
+func earliest(ctx context.Context, run *connections.Run) (time.Time, error) {
+	var kinds []string
+	for _, t := range dataTypes {
+		if !t.Derived {
+			kinds = append(kinds, Kind(t.Name))
+		}
+	}
+	first, err := db.Select[*time.Time](ctx, `
+		select min(r.at) from unnest(string_to_array(?, ',')) as k(kind)
+		cross join lateral (
+			select min(recorded_at) as at from raw_records where user_id = ? and source = ? and kind = k.kind
+		) r`,
+		strings.Join(kinds, ","), run.Connection.UserID, ID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(first) == 0 || first[0] == nil {
+		return date.Now(ctx), nil
+	}
+	at := first[0].UTC().Truncate(day)
+	if at.Before(oldest) {
+		at = oldest
+	}
+	return at, nil
 }
 
 // labels name the data types whose own name doesn't read as words.
@@ -207,13 +274,24 @@ func label(t dataType) string {
 
 // backfill reads the window of history before the cursor, then moves the
 // cursor past it to the next point the API holds, skipping the time between
-// that has none, or marks it done when there is none.
-func (a *api) backfill(ctx context.Context, run *connections.Run, t dataType, c *cursor) error {
+// that has none, or marks it done when there is none from floor on.
+func (a *api) backfill(ctx context.Context, run *connections.Run, t dataType, c *cursor, floor time.Time) error {
+	if !c.Before.After(floor) {
+		c.Done = true
+		return nil
+	}
 	start := c.Before.Add(-t.Window)
+	if start.Before(floor) {
+		start = floor
+	}
 	if err := a.read(ctx, run, t, start, c.Before); err != nil {
 		return err
 	}
-	older, err := a.list(ctx, t, url.Values{"pageSize": {"1"}, "filter": {filter(t, time.Time{}, start)}})
+	if start.Equal(floor) {
+		c.Before, c.Done = start, true
+		return nil
+	}
+	older, err := a.list(ctx, t, url.Values{"pageSize": {"1"}, "filter": {filter(t, floor, start)}})
 	if err != nil {
 		return err
 	}

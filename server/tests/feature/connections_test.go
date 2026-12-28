@@ -35,6 +35,7 @@ func startMockGoogleHealth(t *testing.T) (*mockgooglehealth.Server, *laraveltest
 	google := mockgooglehealth.New(mockgooglehealth.Config{
 		ClientID: "vitals-test", ClientSecret: "local-test", RedirectURI: googleCallback,
 	})
+	google.EveryDaysZones = false
 	server := httptest.NewServer(google.Handler())
 	t.Cleanup(server.Close)
 	client := tests.New(t, laraveltest.Env(map[string]string{
@@ -337,6 +338,73 @@ func TestEveryDataTypeSyncsWithItsHistory(t *testing.T) {
 		if got := googleRecords(t, client, strings.ReplaceAll(dataType, "-", "_")); got != 2 {
 			t.Errorf("%s: %d records, want 2", dataType, got)
 		}
+	}
+}
+
+func TestZonesGoogleWorksOutForAnyDayStopAtTheEarliestRecord(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	seedGoogle(google, client.Now())
+	google.EveryDaysZones = true
+	google.Now = client.Now
+
+	linkGoogle(t, client.ActingAs(&user), "")
+	// The earliest record is the steps of two years ago.
+	today, first := client.Now().UTC().Truncate(24*time.Hour), client.Now().AddDate(-2, 0, 0).UTC().Truncate(24*time.Hour)
+	want := int(today.Sub(first)/(24*time.Hour)) + 1
+	if got := googleRecords(t, client, "daily_heart_rate_zones"); got != want {
+		t.Errorf("%d days of zones, want %d", got, want)
+	}
+	conn := connectionOf(t, client, user.ID)
+	for name, cursor := range conn.Cursors.V {
+		if !strings.Contains(string(cursor), `"done":true`) && !strings.Contains(string(cursor), `"done": true`) {
+			t.Errorf("%s: cursor = %s, want done", name, cursor)
+		}
+	}
+
+	// One already read past the earliest record is done at once.
+	if _, err := db.Exec(client.Context(), `update connections set cursors = cursors || '{"daily-heart-rate-zones": {"before": "1878-01-30T00:00:00Z", "done": false}}'`); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v4/users/me/dataTypes/daily-heart-rate-zones/dataPoints"
+	google.Mu.Lock()
+	google.Requests[path] = 0
+	google.Mu.Unlock()
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	if cursor := string(connectionOf(t, client, user.ID).Cursors.V["daily-heart-rate-zones"]); !strings.Contains(cursor, "true") {
+		t.Errorf("cursor = %s, want done", cursor)
+	}
+	google.Mu.Lock()
+	defer google.Mu.Unlock()
+	if google.Requests[path] != 1 {
+		t.Errorf("%d requests, want the latest days' only", google.Requests[path])
+	}
+}
+
+func TestALongHistoryHoldsUpNoOther(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	seedGoogle(google, client.Now())
+	for d := range 200 {
+		google.Points["heart-rate"] = append(google.Points["heart-rate"], mockgooglehealth.HeartRate(client.Now().AddDate(0, 0, -d-1), 60))
+	}
+	google.Linked = false
+	linkGoogle(t, client.ActingAs(&user), "")
+	google.Linked = true
+	// The run's time is up a few windows into the heart rate's history.
+	google.Before = func(requested string) {
+		if strings.HasSuffix(requested, "/heart-rate/dataPoints") && google.Requests[requested] == 8 {
+			client.Travel(11 * time.Minute)
+		}
+	}
+
+	conn := connectionOf(t, client, user.ID)
+	more, err := connections.Sync(client.Context(), providers.Find("google_health"), conn.ID)
+	if err != nil || !more {
+		t.Fatalf("more = %v, %v; want more", more, err)
+	}
+	if got := googleRecords(t, client, "sleep"); got != 2 {
+		t.Errorf("%d nights, want both", got)
 	}
 }
 
