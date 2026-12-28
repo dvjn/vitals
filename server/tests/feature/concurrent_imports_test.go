@@ -7,7 +7,6 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
-	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 
 	"app/archives"
@@ -75,66 +74,11 @@ func TestAnImportRunsBesideOthersOfAnotherKindOrPerson(t *testing.T) {
 	assertStatus(t, client, imp, models.ImportDone)
 }
 
-func TestAnImportIsReadOnceThoughItsJobIsTakenTwice(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk(), laraveltest.Queue("database"))
-	ctx := client.Context()
-	user := client.Create(factories.User)
-	imp := importIn(t, client, user.ID, "strava", models.ImportQueued)
-	if _, err := queue.Dispatch(ctx, jobs.RunImport{ImportID: imp.ID}); err != nil {
-		t.Fatal(err)
-	}
-	worker, err := queue.From(ctx).Worker("database")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if job, err := worker.Reserve(ctx, []string{"default"}); err != nil || job == nil {
-		t.Fatalf("job = %v, %v; want the import's", job, err)
-	}
-	if err := model.Update(ctx, &imp, db.Values{"status": models.ImportRunning}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The reservation lapses while the first worker still reads.
-	client.Travel(queue.Lease + time.Second)
-	ctx = client.Context()
-	again, err := worker.Reserve(ctx, []string{"default"})
-	if err != nil || again == nil {
-		t.Fatalf("job = %v, %v; want the import's again", again, err)
-	}
-	processed, err := worker.Process(ctx, again)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if processed.Outcome != queue.Deleted {
-		t.Errorf("outcome = %s, want deleted", processed.Outcome)
-	}
-	assertStatus(t, client, imp, models.ImportRunning)
-	client.AssertDatabaseCount("raw_records", 0)
-	client.AssertDatabaseCount("failed_jobs", 0)
-}
-
-func TestOnlyTheFirstRunOfAnImportReadsIt(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk())
-	user := client.Create(factories.User)
-	imp := importIn(t, client, user.ID, "strava", models.ImportQueued)
-	stale := imp
-	if err := model.Update(client.Context(), &imp, db.Values{"status": models.ImportRunning}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := archives.Run(client.Context(), &stale); err != nil {
-		t.Fatal(err)
-	}
-	assertStatus(t, client, imp, models.ImportRunning)
-	client.AssertDatabaseCount("raw_records", 0)
-}
-
 func TestAQueuedImportThatLostItsJobFails(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
 	lost := importIn(t, client, user.ID, "strava", models.ImportQueued)
-	client.Travel(archives.QueuedFor + time.Minute)
+	client.Travel(archives.KeptFor + time.Minute)
 	waiting := importIn(t, client, user.ID, "strava", models.ImportQueued)
 
 	if err := archives.FailInterrupted(client.Context()); err != nil {
@@ -144,18 +88,18 @@ func TestAQueuedImportThatLostItsJobFails(t *testing.T) {
 	assertStatus(t, client, waiting, models.ImportQueued)
 }
 
-func TestAFailedJobFailsOnlyAnImportNotYetRead(t *testing.T) {
+func TestAFailedJobFailsAnImportNotFinished(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
 	user := client.Create(factories.User)
-	running := importIn(t, client, user.ID, "strava", models.ImportRunning)
+	done := importIn(t, client, user.ID, "strava", models.ImportDone)
 	queued := importIn(t, client, user.ID, "strava", models.ImportQueued)
 
-	for _, imp := range []models.Import{running, queued} {
+	for _, imp := range []models.Import{done, queued} {
 		if err := (jobs.RunImport{ImportID: imp.ID}).Failed(client.Context(), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	assertStatus(t, client, running, models.ImportRunning)
+	assertStatus(t, client, done, models.ImportDone)
 	assertStatus(t, client, queued, models.ImportFailed)
 	if exists, err := storage.DirectoryExists(client.Context(), queued.Path); err != nil || exists {
 		t.Errorf("uploads exist = %v, %v; want them deleted", exists, err)

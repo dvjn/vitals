@@ -55,6 +55,9 @@ func readTakeout(ctx context.Context, entries []entry, s *sink) error {
 		if entry.Dir {
 			continue
 		}
+		if err := s.stopped(); err != nil {
+			return err
+		}
 		if err := t.read(ctx, entry); errors.Is(err, errUnreadable) {
 			s.skip()
 		} else if err != nil {
@@ -388,6 +391,9 @@ func (t *takeout) eachRow(e entry, each func(names []string, row map[string]any)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
+		if !badRow(err) {
+			return err
+		}
 		if err != nil {
 			t.s.skip()
 			continue
@@ -402,6 +408,13 @@ func (t *takeout) eachRow(e entry, each func(names []string, row map[string]any)
 			return err
 		}
 	}
+}
+
+// badRow says whether a row's error is of the row alone, or nil, so the rows
+// after it can still be read.
+func badRow(err error) bool {
+	_, bad := errors.AsType[*csv.ParseError](err)
+	return bad || err == nil
 }
 
 // jsonLimit is the most of a JSON file read whole, when it isn't an array.

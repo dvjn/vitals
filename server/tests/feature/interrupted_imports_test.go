@@ -32,10 +32,10 @@ func runningImport(t *testing.T, client *laraveltest.Client, path string, lastMo
 	return imp
 }
 
-func TestAnImportThatStoppedMovingFailsAsInterrupted(t *testing.T) {
+func TestAnImportThatLostItsJobFailsAsInterrupted(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
-	stalled := runningImport(t, client, "imports/stalled", time.Hour)
-	moving := runningImport(t, client, "imports/moving", time.Minute)
+	stalled := runningImport(t, client, "imports/stalled", archives.KeptFor+time.Minute)
+	moving := runningImport(t, client, "imports/moving", time.Hour)
 
 	if err := archives.FailInterrupted(client.Context()); err != nil {
 		t.Fatal(err)
@@ -56,11 +56,19 @@ func TestAnImportThatStoppedMovingFailsAsInterrupted(t *testing.T) {
 
 func TestARetryOfAFinishedImportIsDropped(t *testing.T) {
 	client := tests.New(t, laraveltest.FakeDisk())
-	imp := runningImport(t, client, "imports/a", time.Hour)
+	imp := runningImport(t, client, "imports/a", archives.KeptFor+time.Minute)
 	if err := archives.FailInterrupted(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 
 	client.Attempt(jobs.RunImport{ImportID: imp.ID}).AssertDeleted()
+	// As when the worker was killed before it deleted the uploads.
+	if err := storage.Put(client.Context(), imp.Path+"/0/a.zip", []byte("zip")); err != nil {
+		t.Fatal(err)
+	}
+	client.Attempt(jobs.RunImport{ImportID: imp.ID}).AssertDeleted()
+	if exists, err := storage.DirectoryExists(client.Context(), imp.Path); err != nil || exists {
+		t.Errorf("uploads exist = %v, %v; want them deleted", exists, err)
+	}
 	client.AssertDatabaseHas("imports", db.Values{"id": imp.ID, "status": models.ImportFailed, "error": archives.Interrupted})
 }

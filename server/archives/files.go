@@ -90,6 +90,9 @@ func (s *sink) storeBytes(ctx context.Context, data []byte, name, format string)
 	hash := sha256.Sum256(data)
 	sum := hex.EncodeToString(hash[:])
 	ref := fileRef{SHA256: sum, Name: name, Format: format}
+	if s.passing() {
+		return ref, nil
+	}
 
 	stored := rawFilePath(s.imp.UserID, sum)
 	missing, err := storage.Missing(ctx, stored)
@@ -161,7 +164,9 @@ func (s *sink) activityFile(ctx context.Context, e entry) (fileRef, error) {
 		about, _ = summarize(format, data)
 	}
 	if about == nil {
-		s.unreadable++
+		if !s.passing() {
+			s.unreadable++
+		}
 	}
 	payload, err := json.Marshal(map[string]any{"file": ref, "summary": about})
 	if err != nil {

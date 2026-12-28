@@ -34,6 +34,9 @@ func readStrava(ctx context.Context, entries []entry, s *sink) error {
 		if e.Dir || (list != nil && e.Name == list.Name) {
 			continue
 		}
+		if err := s.stopped(); err != nil {
+			return err
+		}
 		if activityFormat(e.Name) == "" {
 			if list == nil {
 				s.skip()
@@ -51,7 +54,7 @@ func readStrava(ctx context.Context, entries []entry, s *sink) error {
 	}
 	if list == nil {
 		if len(files) == 0 {
-			return errors.New("Found no activities.csv and no FIT, GPX or TCX files. Is it a Strava archive or Strava's activity files?")
+			return Problem("Found no activities.csv and no FIT, GPX or TCX files. Is it a Strava archive or Strava's activity files?")
 		}
 		return nil
 	}
@@ -71,7 +74,7 @@ func readStravaList(ctx context.Context, list *entry, files map[string]fileRef, 
 
 	header, err := rows.Read()
 	if err != nil {
-		return errors.New("activities.csv has no header row.")
+		return Problem("activities.csv has no header row.")
 	}
 	names := columnNames(header)
 	id, when, filename := column(names, "Activity ID", 0), column(names, "Activity Date", 1), column(names, "Filename", -1)
@@ -80,6 +83,9 @@ func readStravaList(ctx context.Context, list *entry, files map[string]fileRef, 
 		row, err := rows.Read()
 		if errors.Is(err, io.EOF) {
 			return nil
+		}
+		if !badRow(err) {
+			return err
 		}
 		if err != nil {
 			s.skip()
