@@ -47,9 +47,11 @@ const batchSize = 5000
 // Run reads an import's uploads into the raw store and records how it went.
 // A problem with them fails the import, with the reason on it; the error Run
 // returns is one of recording that. The uploads are deleted once read, since
-// the raw store and its files keep what they held.
+// the raw store and its files keep what they held. Only a queued import is
+// read, and only by the first Run to take it.
 func Run(ctx context.Context, imp *models.Import) error {
-	if err := model.Update(ctx, imp, db.Values{"status": models.ImportRunning, "started_at": date.Now(ctx)}); err != nil {
+	taken, err := take(ctx, imp)
+	if err != nil || !taken {
 		return err
 	}
 
@@ -71,6 +73,27 @@ func Run(ctx context.Context, imp *models.Import) error {
 		return err
 	}
 	return storage.DeleteDirectory(ctx, imp.Path)
+}
+
+// take marks a queued import running, and says whether this call did.
+func take(ctx context.Context, imp *models.Import) (bool, error) {
+	now := date.Now(ctx)
+	n, err := db.Table("imports").WhereEq("id", imp.ID).WhereEq("status", models.ImportQueued).
+		Update(ctx, db.Values{"status": models.ImportRunning, "started_at": now, "updated_at": now})
+	return n > 0, err
+}
+
+// Behind says whether an earlier import of the same person and kind is
+// queued or running. Those are read one at a time, in the order they were
+// uploaded: they may hold the same records, and the latest revision of each
+// has to be the later upload's.
+func Behind(ctx context.Context, imp *models.Import) (bool, error) {
+	return model.Query[models.Import]().
+		WhereEq("user_id", imp.UserID).
+		WhereEq("kind", imp.Kind).
+		WhereLt("id", imp.ID).
+		WhereIn("status", []string{models.ImportQueued, models.ImportRunning}).
+		Exists(ctx)
 }
 
 func read(ctx context.Context, imp *models.Import, s *sink) error {

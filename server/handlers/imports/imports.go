@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -99,6 +100,9 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if _, err := queue.Dispatch(r, jobs.RunImport{ImportID: imp.ID}); err != nil {
+		if failErr := archives.FailQueued(r, imp.ID); failErr != nil {
+			err = errors.Join(err, failErr)
+		}
 		return web.Fail(err)
 	}
 	return web.Redirect("/imports")

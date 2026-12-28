@@ -48,7 +48,7 @@ run = "exec air"
 [tasks."dev:queue"]
 description = "Run the queue worker, rebuilt by air on change"
 dir = "server"
-run = "exec air -tmp_dir storage/framework/air-queue -build.args_bin queue:work"
+run = "exec air -tmp_dir storage/framework/air-queue -build.args_bin queue:work,--concurrency=4"
 
 [tasks."dev:schedule"]
 description = "Run the scheduler, rebuilt by air on change"
