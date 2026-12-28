@@ -22,9 +22,23 @@ Account → Connections links a person's account at a service whose API the serv
 
 - Google Health (the Google Health API): heart rate, HRV, SpO2, steps, distance, active minutes, exercises, sleep, the daily summaries, weight and the other body measurements. The first sync reads the whole history; later ones read the last three days again. The Google account must be signed in to the Google Health app. It's offered once `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` are set, for a Google Cloud OAuth client of type Web application, with the Google Health API enabled and `<APP_URL>/connections/google_health/callback` as its redirect URI.
 
+## Measures
+
+Sources record the same things under different names and units, and often the same steps twice. The server reads each of them into measures with one name and unit whichever source sent it: steps, distance, active energy, heart rate, resting heart rate, heart rate variability, breathing rate, SpO2 and weight, with sleeps and workouts beside them. A day is read from the one device or app with the most, never a sum of several, and copies of a workout or sleep are listed under one. The records themselves stay as their sources sent them; measures are worked out from them in the background, within moments of their arrival.
+
+## MCP
+
+An AI assistant can read a person's records at `<APP_URL>/mcp`, a remote MCP server that signs in with OAuth. Its tools are read-only and go from the whole to the single record:
+
+- `overview`: the sources and when each last sent something, the measures, the raw kinds.
+- `summary`: what happened on a day or over a range, and one range against another.
+- `aggregate`: a measure, or any number in the raw records, by minute, hour, day, week or month.
+- `list_sleep` and `list_activities`: nights and workouts, newest first.
+- `describe_kind`, `query_records` and `get_record`: the records as their sources sent them, with a sleep's stages or the heart rate during a workout.
+
 ## Home
 
-Home is a glance at the latest of what the warehouse holds, in the reader's timezone:
+Home is a glance at the latest of what the warehouse holds from any source, in the reader's timezone:
 
 - The latest night's sleep: how long, when, its stages over the night and the time in each.
 - The latest day of steps, resting heart rate and heart rate variability, each with the two weeks up to it and the average of the week before.
