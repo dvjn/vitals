@@ -1,5 +1,10 @@
 package dev.dvjn.vitals.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -65,6 +70,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
     if (list == null) {
         if (failed) {
             ListItem(
+                leadingContent = { Icon(Icons.Filled.Warning, contentDescription = null) },
                 supportingContent = { Text("Couldn't reach the server") },
                 trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry") } },
             ) { Text("Connections") }
@@ -74,6 +80,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
     list.forEach { conn ->
         val relink = conn.status == "relink"
         ListItem(
+            leadingContent = { Icon(Icons.Filled.AccountCircle, contentDescription = null) },
             supportingContent = {
                 Text(
                     when {
@@ -88,7 +95,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
             },
             trailingContent = {
                 if (!conn.connected || relink) {
-                    TextButton(onClick = {
+                    FilledTonalButton(onClick = {
                         if (!openInTab(context, conn.linkUrl)) scope.launch { snackbar.showSnackbar("No browser is installed. Install one to connect.") }
                     }) { Text("Connect") }
                 }

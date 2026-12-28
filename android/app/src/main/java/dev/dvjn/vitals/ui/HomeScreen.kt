@@ -4,13 +4,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,13 +41,16 @@ fun HomeScreen(container: AppContainer, ui: UiState, onSettings: () -> Unit, onE
     ) {
         val a = access.access ?: return@Page
         Status(container, a, onError)
-        HorizontalDivider()
         SectionTitle("Sources")
-        ListItem(
-            modifier = Modifier.clickable(onClick = access.open),
-            supportingContent = { Text(if (a.missing.isEmpty()) "Allowed" else "Needs access") },
-        ) { Text("Health Connect") }
-        Connections(container, ui, snackbar)
+        OutlinedCard {
+            ListItem(
+                modifier = Modifier.clickable(onClick = access.open),
+                leadingContent = { Icon(Icons.Filled.Favorite, contentDescription = null) },
+                supportingContent = { Text(if (a.missing.isEmpty()) "Allowed" else "Needs access") },
+                trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+            ) { Text("Health Connect") }
+            Connections(container, ui, snackbar)
+        }
     }
 }
 
@@ -60,9 +69,20 @@ private fun Status(container: AppContainer, access: Access, onError: () -> Unit)
             "History not fully sent" to (state.historyThrough?.let { "Sent back to ${formatDay(it)}" } ?: "Starts with the next sync")
         else -> "Up to date" to "Synced ${formatWhenInline(state.lastSuccessAt)}"
     }
-    ListItem(supportingContent = { Text(supporting) }) { Text(headline) }
-    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = container::syncNow, enabled = p == null && access.allowed.isNotEmpty()) { Text("Sync now") }
-        if (failed && state.lastErrorTrace != null) TextButton(onClick = onError) { Text("Details") }
+    OutlinedCard {
+        ListItem(
+            leadingContent = {
+                when {
+                    p != null -> CircularProgressIndicator(Modifier.size(24.dp))
+                    failed || access.allowed.isEmpty() -> Icon(Icons.Filled.Warning, contentDescription = null)
+                    else -> Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                }
+            },
+            supportingContent = { Text(supporting) },
+        ) { Text(headline) }
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = container::syncNow, enabled = p == null && access.allowed.isNotEmpty()) { Text("Sync now") }
+            if (failed && state.lastErrorTrace != null) TextButton(onClick = onError) { Text("Details") }
+        }
     }
 }

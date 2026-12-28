@@ -1,9 +1,6 @@
 package dev.dvjn.vitals.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -21,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.UiState
 import dev.dvjn.vitals.openInTab
@@ -54,29 +50,27 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
     }
 
     Page("Vitals") {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Sends this phone's Health Connect records to your vitals server.")
-            OutlinedTextField(
-                value = server,
-                onValueChange = { server = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Server") },
-                placeholder = { Text("vitals.example.com") },
-                supportingText = error?.let { { Text(it) } },
-                isError = error != null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { start() }),
+        Text("Sends this phone's Health Connect records to your vitals server.")
+        OutlinedTextField(
+            value = server,
+            onValueChange = { server = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Server") },
+            placeholder = { Text("vitals.example.com") },
+            supportingText = error?.let { { Text(it) } },
+            isError = error != null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onGo = { start() }),
+        )
+        Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn) {
+            Text(
+                when {
+                    signingIn -> "Signing in…"
+                    starting -> "Finding server…"
+                    else -> "Sign in"
+                },
             )
-            Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn) {
-                Text(
-                    when {
-                        signingIn -> "Signing in…"
-                        starting -> "Finding server…"
-                        else -> "Sign in"
-                    },
-                )
-            }
         }
     }
 }
