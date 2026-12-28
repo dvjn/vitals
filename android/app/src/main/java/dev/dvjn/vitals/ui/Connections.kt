@@ -1,12 +1,13 @@
 package dev.dvjn.vitals.ui
 
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,19 +23,20 @@ import dev.dvjn.vitals.openInTab
 import dev.dvjn.vitals.ui.theme.StatusText
 import dev.dvjn.vitals.ui.theme.Tone
 import dev.dvjn.vitals.ui.theme.groupItemColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * The server's connections, a list item each: accounts at other services the
- * server syncs from, with their state and Connect. Read on every return to the
+ * server syncs from, with their state and Connect. Shows [latest], read on every return to the
  * screen, and again while one syncs.
  */
 @Composable
-fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostState) {
+fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostState, latest: MutableState<List<Connection>?>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var connections by remember { mutableStateOf<List<Connection>?>(null) }
+    var connections by latest
     var failed by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val returned by ui.connectionReturn.collectAsState()
@@ -44,9 +46,12 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
         onPauseOrDispose { }
     }
     LaunchedEffect(refresh) {
+        if (refresh == 0) return@LaunchedEffect // resuming asks for the first read
         try {
             connections = container.api.connections()
             failed = false
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             failed = true
         }

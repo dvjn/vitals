@@ -24,7 +24,7 @@ The app is a companion to the server: it shows whether the phone's records are g
 - **Health Connect**: whether the record types, past data and background reads are allowed, with Allow access and a way into Health Connect's own settings.
 - **Last error**: the message and stack trace, to copy or share.
 
-The screens are Material 3 components at their own sizes: a large top app bar that collapses on scroll, cards, list items, buttons, a segmented button, a progress bar, a dialog and snackbars. Each screen has one filled button, its main action; the rest are tonal or text buttons. The screens behind Home slide in and back out, and the back gesture drives the slide as it's made. Screens draw edge to edge and follow the system's light or dark theme and font size.
+The screens are Material 3 components at their own sizes: a large top app bar that collapses on scroll, cards, list items, buttons, a segmented button, a progress bar, a dialog and snackbars. Each screen has one filled button, its main action; the rest are tonal or text buttons. The screens behind Home slide in and back out, and a back swipe drags the screen away with the finger. Screens draw edge to edge and follow the system's light or dark theme and font size.
 
 The theme is the web app's colours: volt as the primary colour with near-black on it, filling the status card, and the web's neutrals as surfaces, near-black in the dark.
 
