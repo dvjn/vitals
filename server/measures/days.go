@@ -368,6 +368,7 @@ func readTotals(ctx context.Context, userID int64, m Read, days []string) error 
 				(v.j #>> '{}')::float8 * ?::float8 as x
 			from `+currentOn+`
 			cross join lateral jsonb_path_query(r.payload, (?::text || '.double()')::jsonpath, '{}', true) as v(j)
+			where `+r.isValue(`(v.j #>> '{}')::float8`)+`
 		) v
 		group by starts_at, origin`,
 		userID, m.Measure.Name, r.Source, r.Kind, r.Factor, days, userID, r.Source, r.Kind, r.Path)

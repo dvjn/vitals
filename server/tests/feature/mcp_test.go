@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,7 +106,8 @@ type mcpPoint struct {
 	Days     int
 	Min, Max float64
 	Count    int
-	Distance float64 `json:"distance_m"`
+	Distance float64  `json:"distance_m"`
+	ReadFrom []string `json:"read_from"`
 }
 
 type mcpAggregate struct {
@@ -341,6 +343,59 @@ func TestMCPAggregatesReadEachDayFromOneOrigin(t *testing.T) {
 	}
 	if none := aggregate(map[string]any{"measure": "steps", "from": "2020-01-01", "to": "2020-01-02"}); len(none.Points) != 0 || len(none.Notes) == 0 {
 		t.Fatalf("none = %+v", none)
+	}
+}
+
+func TestMCPSaysWhenOneAnswerMixesKinds(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		rawRow{kind: "health.daily_oxygen_saturation", at: "2026-03-01T00:00:00Z", payload: map[string]any{"average percentage": "96", "data source": "Band"}},
+		// A minute without a reading is exported as 50.
+		rawRow{kind: "health.oxygen_saturation", at: "2026-03-02T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "50.0", "data source": "Band"}},
+		rawRow{kind: "health.oxygen_saturation", at: "2026-03-02T02:01:00Z", payload: map[string]any{"oxygen saturation percentage": "94", "data source": "Band"}},
+		rawRow{kind: "health.oxygen_saturation", at: "2026-03-03T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "50.0", "data source": "Band"}})
+	session := mcpSession(t, client, readToken(t, client, user.ID))
+	aggregate := func(args map[string]any) mcpAggregate {
+		return callTool[mcpAggregate](t, client, session, "aggregate", args)
+	}
+
+	days := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "from": "2026-03-01", "to": "2026-03-03"})
+	if len(days.Points) != 2 || days.Points[1].Value != 94 || len(days.Notes) != 1 || !strings.Contains(days.Notes[0], "mixes methods") ||
+		!slices.Equal(days.Points[0].ReadFrom, []string{"google-takeout health.daily_oxygen_saturation"}) ||
+		!slices.Equal(days.Points[1].ReadFrom, []string{"google-takeout health.oxygen_saturation"}) {
+		t.Fatalf("days = %+v", days)
+	}
+	if one := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "from": "2026-03-02", "to": "2026-03-02"}); len(one.Notes) != 0 || one.Points[0].ReadFrom != nil {
+		t.Fatalf("one = %+v", one)
+	}
+	minutes := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "bucket": "minute", "from": "2026-03-02T02:00", "to": "2026-03-02T02:05"})
+	if len(minutes.Points) != 1 || minutes.Points[0].Value != 94 {
+		t.Fatalf("minutes = %+v", minutes)
+	}
+	// The raw kind keeps them, and says what they are.
+	raw := aggregate(map[string]any{"source": "google-takeout", "kind": "health.oxygen_saturation", "path": "oxygen saturation percentage", "timezone": "UTC"})
+	if raw.Points[0].Count != 2 || !strings.Contains(strings.Join(raw.Notes, " "), "stores 50 where it has no reading") {
+		t.Fatalf("raw = %+v", raw)
+	}
+
+	type summary struct {
+		Note   string
+		Period struct {
+			Measures []struct {
+				Measure  string
+				Note     string
+				ReadFrom []string `json:"read_from"`
+			}
+		}
+	}
+	whole := callTool[summary](t, client, session, "summary", map[string]any{"from": "2026-03-01", "to": "2026-03-03", "timezone": "UTC"})
+	if len(whole.Period.Measures) != 1 || !strings.Contains(whole.Period.Measures[0].Note, "mixes methods") || len(whole.Period.Measures[0].ReadFrom) != 2 {
+		t.Fatalf("whole = %+v", whole)
+	}
+	compared := callTool[summary](t, client, session, "summary", map[string]any{"from": "2026-03-01", "compare_from": "2026-03-02", "timezone": "UTC"})
+	if !strings.Contains(compared.Note, "for spo2") || compared.Period.Measures[0].Note != "" {
+		t.Fatalf("compared = %+v", compared)
 	}
 }
 

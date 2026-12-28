@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -69,6 +70,7 @@ type point struct {
 	Count    int64    `json:"count,omitempty"`
 	Distance *float64 `json:"distance_m,omitempty"`
 	Minutes  *float64 `json:"minutes,omitempty"`
+	ReadFrom []string `json:"read_from,omitempty" jsonschema:"the source and kind it was read from, when the points' differ"`
 }
 
 type bucket struct {
@@ -249,22 +251,36 @@ func (t tools) aggregateMeasure(ctx context.Context, in aggregateInput, m *measu
 	}
 	only := measures.Only{Source: in.Source, Origin: in.Origin}
 	used, held := map[measures.From]int{}, map[measures.From]int{}
+	mixes := false
 
 	// read makes the points of the totals that only holds.
 	read := func(only measures.Only) ([]point, error) {
 		points := []point{}
+		all := map[measures.From]int{}
+		defer func() {
+			if len(kindsRead(all)) < 2 {
+				for i := range points {
+					points[i].ReadFrom = nil
+				}
+				return
+			}
+			mixes = true
+		}()
 		if b.short {
 			totals, err := measures.Between(ctx, t.userID, m, bounds, only, in.Bucket == "minute")
 			if err != nil {
 				return nil, err
 			}
-			for i, all := range totals {
-				if len(all) == 0 {
+			for i, each := range totals {
+				if len(each) == 0 {
 					continue
 				}
-				points = append(points, pointOf(m, all[0], startText(bounds[i], b)))
-				used[all[0].From]++
-				for _, other := range all[1:] {
+				p := pointOf(m, each[0], startText(bounds[i], b))
+				p.ReadFrom = kindsRead(map[measures.From]int{each[0].From: 1})
+				points = append(points, p)
+				used[each[0].From]++
+				all[each[0].From]++
+				for _, other := range each[1:] {
 					held[other.From]++
 				}
 			}
@@ -289,13 +305,14 @@ func (t tools) aggregateMeasure(ctx context.Context, in aggregateInput, m *measu
 				continue
 			}
 			p, read := fold(m, within)
-			p.Start = first
+			p.Start, p.ReadFrom = first, kindsRead(read)
 			if in.Bucket == "day" {
 				p.Days, p.PerDay = 0, nil
 			}
 			points = append(points, p)
 			for from, n := range read {
 				used[from] += n
+				all[from] += n
 			}
 			for _, d := range within {
 				for _, other := range d.Totals[1:] {
@@ -329,6 +346,9 @@ func (t tools) aggregateMeasure(ctx context.Context, in aggregateInput, m *measu
 				out.Groups = append(out.Groups, series{one.Source, one.Origin, points})
 			}
 		}
+	}
+	if mixes {
+		out.Notes = append(out.Notes, "The points are read from different kinds of record, named in each one's read_from. "+mixedMethods)
 	}
 	for _, r := range ranked(used) {
 		if b.short {
@@ -407,6 +427,19 @@ func fold(m *measures.Measure, days []measures.Day) (point, map[measures.From]in
 		p.Min, p.Max = new(round(low)), new(round(high))
 	}
 	return p, read
+}
+
+// mixedMethods is what values read from several kinds are to be taken as.
+const mixedMethods = "Each kind may measure or work out its values in its own way, so an average over them, or a change from one to another, mixes methods."
+
+// kindsRead is the sources and kinds that values were read from, in order.
+func kindsRead(read map[measures.From]int) []string {
+	var out []string
+	for from := range read {
+		out = appendNew(out, from.Source+" "+from.Kind)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func ranked(read map[measures.From]int) []readFrom {
@@ -568,6 +601,11 @@ func (t tools) aggregateKind(ctx context.Context, in aggregateInput, b bucket, l
 	}
 	if civil {
 		out.Notes = append(out.Notes, "This kind holds a value for each date, so the timezone doesn't move it.")
+	}
+	for _, m := range measures.Of(in.Source, in.Kind) {
+		if m.Reading.Blank != 0 {
+			out.Notes = append(out.Notes, fmt.Sprintf("Its source stores %g where it has no reading. Those are counted here; the %s measure leaves them out.", m.Reading.Blank, m.Measure.Name))
+		}
 	}
 	if len(measures.Of(in.Source, in.Kind)) > 0 {
 		out.Notes = append(out.Notes, "Several devices or apps may have recorded the same here, and all are counted; the "+measures.Of(in.Source, in.Kind)[0].Measure.Name+" measure reads one a day.")

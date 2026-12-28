@@ -6,11 +6,14 @@
 // values and plain aggregates of them, and no scores.
 package measures
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Version is the version of the map and of what's read by it. Changing
 // either bumps it, and every person's records are then read again.
-const Version = 1
+const Version = 2
 
 // Aggregates of a measure's values.
 const (
@@ -54,6 +57,9 @@ type Reading struct {
 	// each with its Time field. Path is then a value's path in a record, and
 	// Value its field in a sample.
 	Samples, Time, Value string
+	// Blank is a number the source stores where it has no reading, which
+	// isn't a value. Zero is none.
+	Blank float64
 }
 
 const (
@@ -91,6 +97,20 @@ func (r Reading) times(factor float64) Reading {
 func (r Reading) ranked(rank int) Reading {
 	r.Rank = rank
 	return r
+}
+
+func (r Reading) blankAt(value float64) Reading {
+	r.Blank = value
+	return r
+}
+
+// isValue is the SQL that holds for a number of the reading, before its
+// factor, that isn't its blank.
+func (r Reading) isValue(number string) string {
+	if r.Blank == 0 {
+		return "true"
+	}
+	return fmt.Sprintf("%s is distinct from %g", number, r.Blank)
 }
 
 func fitDay(field string) Reading {
@@ -141,7 +161,10 @@ var Map = []Measure{
 		google("daily_oxygen_saturation", "$.dailyOxygenSaturation.averagePercentage"),
 		takeout("daily_oxygen_saturation", "average percentage").ranked(1),
 		google("oxygen_saturation", "$.oxygenSaturation.percentage").ranked(2),
-		takeout("oxygen_saturation", "oxygen saturation percentage").ranked(3),
+		// Fitbit stores 50 for a minute it couldn't read, and an export keeps
+		// those minutes, where Google's API leaves them out.
+		// https://developers.google.com/health/migration/api-specifications#oxygen-saturation-filtering
+		takeout("oxygen_saturation", "oxygen saturation percentage").ranked(3).blankAt(50),
 	}},
 	{Name: "weight", Unit: "kg", Aggregate: Avg, Readings: []Reading{
 		phone("weight", "$.weight.kilograms"),

@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"app/activities"
@@ -50,7 +52,10 @@ type periodMeasure struct {
 	Min     *float64 `json:"min,omitempty" jsonschema:"the lowest reading"`
 	Max     *float64 `json:"max,omitempty" jsonschema:"the highest reading"`
 	Days    int      `json:"days_with_values"`
-	From    []string `json:"read_from" jsonschema:"the source and origin the days were read from, most days first"`
+	From    []string `json:"read_from" jsonschema:"the source, kind and origin the days were read from, most days first"`
+	Note    string   `json:"note,omitempty"`
+
+	kinds []string
 }
 
 type periodSleep struct {
@@ -94,8 +99,29 @@ func (t tools) summary(ctx context.Context, in summaryInput) (summaryOutput, err
 	} else if in.CompareTo != "" {
 		return out, say("compare_from is needed with compare_to")
 	}
-	out.Note, err = t.building(ctx)
-	return out, err
+	if out.Note, err = t.building(ctx); err != nil {
+		return out, err
+	}
+	if differ := differing(out.Period, out.Compared); len(differ) > 0 {
+		out.Note = strings.TrimSpace(out.Note + " The two ranges are read from different kinds of record for " + strings.Join(differ, ", ") + ". " + mixedMethods)
+	}
+	return out, nil
+}
+
+// differing is the measures two ranges read from different kinds.
+func differing(a period, b *period) []string {
+	var out []string
+	if b == nil {
+		return nil
+	}
+	for _, x := range a.Measures {
+		for _, y := range b.Measures {
+			if x.Measure == y.Measure && !slices.Equal(x.kinds, y.kinds) {
+				out = append(out, x.Measure)
+			}
+		}
+	}
+	return out
 }
 
 func (t tools) period(ctx context.Context, fromText, toText string, loc *time.Location) (*period, error) {
@@ -140,9 +166,14 @@ func (t tools) period(ctx context.Context, fromText, toText string, loc *time.Lo
 			row.Average = &point.Value
 		}
 		for _, r := range ranked(read) {
-			row.From = append(row.From, r.Source+": "+r.Origin)
+			row.From = append(row.From, r.Source+" "+r.Kind+": "+r.Origin)
 		}
-		row.From = slices.Compact(row.From)
+		if row.kinds = kindsRead(read); len(row.kinds) > 1 {
+			row.Note = "Its days are read from different kinds of record. " + mixedMethods
+			for i, r := range ranked(read) {
+				row.From[i] += fmt.Sprintf(" (days: %d)", r.Days)
+			}
+		}
 		p.Measures = append(p.Measures, row)
 	}
 

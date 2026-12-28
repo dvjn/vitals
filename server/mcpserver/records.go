@@ -58,6 +58,9 @@ func (t tools) describeKind(ctx context.Context, in describeInput) (describeOutp
 		if m.Reading.Factor != 1 {
 			gives += fmt.Sprintf(" times %g", m.Reading.Factor)
 		}
+		if m.Reading.Blank != 0 {
+			gives += fmt.Sprintf(", without those of %g, which its source stores where it has no reading", m.Reading.Blank)
+		}
 		out.Gives = append(out.Gives, gives)
 	}
 	switch measures.SessionType(in.Source, in.Kind) {
@@ -234,6 +237,8 @@ type duringItem struct {
 	Average  float64       `json:"average"`
 	Max      float64       `json:"max"`
 	Points   []point       `json:"points"`
+
+	mixed bool
 }
 
 func (t tools) getRecord(ctx context.Context, in recordInput) (recordOutput, error) {
@@ -289,6 +294,9 @@ func (t tools) getRecord(ctx context.Context, in recordInput) (recordOutput, err
 	out.HeartRate, err = t.heartRateDuring(ctx, o.Start.In(loc), o.End.In(loc), loc)
 	if err == nil && out.HeartRate == nil {
 		out.Notes = append(out.Notes, "No source holds heart rate readings during it.")
+	}
+	if err == nil && out.HeartRate != nil && out.HeartRate.mixed {
+		out.Notes = append(out.Notes, "The workout runs past midnight, and its heart rate is read from another device or app on each day; read_from is the last.")
 	}
 	return out, err
 }
@@ -348,6 +356,7 @@ func (t tools) heartRateDuring(ctx context.Context, from, to time.Time, loc *tim
 		if len(all) == 0 {
 			continue
 		}
+		out.mixed = out.mixed || count > 0 && out.ReadFrom != all[0].From
 		out.ReadFrom = all[0].From
 		out.Points = append(out.Points, pointOf(m, all[0], bounds[i].In(loc).Format("15:04")))
 		sum, count, out.Max = sum+all[0].Sum, count+all[0].Count, max(out.Max, all[0].Max)
