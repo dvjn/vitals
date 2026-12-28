@@ -36,10 +36,7 @@ export function FileDrop({
         >
             <div className="flex flex-col gap-2">
                 {files.map((file, i) => (
-                    <div
-                        key={`${file.name}-${i}`}
-                        className="flex min-w-0 items-center gap-3 rounded-control bg-soft py-2 pr-2 pl-3"
-                    >
+                    <div key={`${file.name}-${i}`} className="flex min-w-0 items-center gap-3 bg-soft py-2 pr-2 pl-3">
                         <FileArchive size={16} aria-hidden="true" className="flex-none text-mute" />
                         <span className="min-w-0 flex-1 truncate font-semibold">{file.name}</span>
                         <span className="flex-none text-meta text-mute">{formatFileSize(file.size)}</span>
@@ -53,7 +50,7 @@ export function FileDrop({
                     </div>
                 ))}
                 {!full && (
-                    <FileInputDropzone className="flex flex-col items-center gap-3 rounded-control border-2 border-dashed border-line-strong px-4 py-6 text-center data-drag-accept:border-accent data-drag-accept:bg-accent-soft data-drag-reject:border-danger">
+                    <FileInputDropzone className="flex flex-col items-center gap-3 border-2 border-dashed border-line-strong px-4 py-6 text-center data-drag-accept:border-accent data-drag-accept:bg-accent-soft data-drag-reject:border-danger">
                         <Upload size={16} aria-hidden="true" className="text-mute" />
                         <p className="text-mute">{prompt}</p>
                         <FileInputTrigger className={buttonClass('secondary')}>

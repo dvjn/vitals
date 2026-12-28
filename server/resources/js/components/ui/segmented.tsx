@@ -18,14 +18,14 @@ export function Segmented<T extends string>({
         <SegmentedControl
             value={value}
             onValueChange={(next) => next && onChange(next as T)}
-            className="relative isolate flex w-full rounded-control bg-soft p-1 md:inline-flex md:w-auto"
+            className="relative isolate flex w-full bg-soft p-1 md:inline-flex md:w-auto"
         >
-            <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-sm bg-accent transition-all duration-200 not-data-visible:hidden data-[activation-direction=none]:transition-none motion-reduce:transition-none" />
+            <SegmentedControlIndicator className="absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) -z-10 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) bg-accent transition-all duration-200 not-data-visible:hidden data-[activation-direction=none]:transition-none motion-reduce:transition-none" />
             {options.map((o) => (
                 <SegmentedControlItem
                     key={o.value}
                     value={o.value}
-                    className={`flex h-8 flex-1 cursor-pointer items-center justify-center rounded-sm px-4 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase italic ${buttonRing} text-mute hover:text-fg data-checked:text-on-accent`}
+                    className={`flex h-8 flex-1 cursor-pointer items-center justify-center px-4 font-display text-base font-bold tracking-wider whitespace-nowrap uppercase italic ${buttonRing} text-mute hover:text-fg data-checked:text-on-accent`}
                 >
                     {o.label}
                 </SegmentedControlItem>

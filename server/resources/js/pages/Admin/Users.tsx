@@ -29,8 +29,7 @@ interface Props {
 const only = ['users'];
 const head = ['Name', 'Email', 'Sign-in', ''];
 
-const badge =
-    'ml-2 inline-flex h-5 items-center rounded-sm px-1.5 font-display text-xs font-bold tracking-wider uppercase';
+const badge = 'ml-2 inline-flex h-5 items-center px-1.5 font-display text-xs font-bold tracking-wider uppercase';
 
 /** What's open under a row: a form or a confirmation, or a refusal from the server. */
 type Open = { id: number; kind: 'password' | 'remove' } | { id: number; kind: 'failed'; message: string };

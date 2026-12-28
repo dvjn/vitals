@@ -7,7 +7,7 @@
 @source not '../../storage';
 
 /* Athletic: a condensed display face in italic capitals for headings, labels
-   and numbers over a plain grotesk body; near-black and volt, tight corners. */
+   and numbers over a plain grotesk body; near-black and volt, square corners. */
 @theme {
     --font-sans: 'Barlow', system-ui, sans-serif;
     --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
@@ -50,8 +50,6 @@
     --text-body--line-height: 1.375rem;
     --text-meta: 0.8125rem;
     --text-meta--line-height: 1.125rem;
-    --radius-control: 4px;
-    --radius-card: 6px;
     --shadow-popup: 0 8px 24px rgb(0 0 0 / 0.25);
     --shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.4);
 }

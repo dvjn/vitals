@@ -77,7 +77,7 @@ function Latest({ activity: a, className }: { activity: Activity; className: str
     return (
         <section
             aria-label="Latest activity"
-            className={`relative flex min-w-0 flex-col gap-4 cut-corner rounded-card bg-accent p-4 text-on-accent sm:p-5 ${className}`}
+            className={`relative flex min-w-0 flex-col gap-4 cut-corner bg-accent p-4 text-on-accent sm:p-5 ${className}`}
         >
             <div className="min-w-0 max-sm:pr-24">
                 <Label className="text-on-accent/70">
@@ -125,9 +125,9 @@ function Recent({ activities }: { activities: Activity[] }) {
                                 type="button"
                                 aria-expanded={expanded}
                                 onClick={() => setOpen(expanded ? null : a.id)}
-                                className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-control py-2 text-left hover:bg-soft ${focusRing}`}
+                                className={`flex w-full min-w-0 cursor-pointer items-center gap-3 py-2 text-left hover:bg-soft ${focusRing}`}
                             >
-                                <span className="flex size-12 flex-none items-center justify-center rounded-control bg-soft">
+                                <span className="flex size-12 flex-none items-center justify-center bg-soft">
                                     <RouteSketch
                                         route={a.route}
                                         strokeWidth={2}
@@ -159,7 +159,7 @@ function Recent({ activities }: { activities: Activity[] }) {
                             {expanded && (
                                 <div className="flex flex-col gap-4 pt-2 pb-4 md:flex-row">
                                     <div className="flex flex-none flex-col gap-3 md:w-48">
-                                        <div className="flex aspect-square items-center justify-center rounded-control bg-soft text-fg max-md:max-w-48">
+                                        <div className="flex aspect-square items-center justify-center bg-soft text-fg max-md:max-w-48">
                                             <RouteSketch route={a.route} className="size-full" behind="var(--soft)" />
                                         </div>
                                         <dl className="grid grid-cols-3 gap-x-3 gap-y-2 md:grid-cols-2">

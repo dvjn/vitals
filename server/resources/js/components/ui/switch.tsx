@@ -22,9 +22,9 @@ export function Switch({
                 checked={checked}
                 disabled={disabled}
                 onCheckedChange={(next) => onChange(next)}
-                className={`flex h-6 w-11 flex-none cursor-pointer items-center rounded-sm bg-soft px-1 data-checked:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-50 ${buttonRing}`}
+                className={`flex h-6 w-11 flex-none cursor-pointer items-center bg-soft px-1 data-checked:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-50 ${buttonRing}`}
             >
-                <SwitchThumb className="size-4 rounded-xs bg-fg transition-transform motion-reduce:transition-none data-checked:translate-x-5 data-checked:bg-on-accent rtl:data-checked:-translate-x-5" />
+                <SwitchThumb className="size-4 bg-fg transition-transform motion-reduce:transition-none data-checked:translate-x-5 data-checked:bg-on-accent rtl:data-checked:-translate-x-5" />
             </BaseSwitch>
             <span className="flex flex-col font-semibold">
                 {label}

@@ -36,7 +36,7 @@ interface Result {
 
 const head = ['Service', { label: 'Status', className: 'max-sm:hidden' }, 'Last sync', ''];
 const only = ['connections'];
-const badge = 'inline-flex h-5 items-center rounded-sm px-1.5 font-display text-xs font-bold tracking-wider uppercase';
+const badge = 'inline-flex h-5 items-center px-1.5 font-display text-xs font-bold tracking-wider uppercase';
 const synced = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function status(c: Connection): { label: string; look: string } {

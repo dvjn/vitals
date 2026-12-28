@@ -51,7 +51,7 @@ function Spark({ of: h, show, className = '' }: { of: Highlight; show: (v: numbe
             {h.recent.map((v, i) => (
                 <span
                     key={i}
-                    className={`min-w-0 flex-1 rounded-[1px] ${v == null ? 'h-px bg-line-strong' : `bg-current ${i === h.recent.length - 1 ? '' : 'opacity-35'}`}`}
+                    className={`min-w-0 flex-1 ${v == null ? 'h-px bg-line-strong' : `bg-current ${i === h.recent.length - 1 ? '' : 'opacity-35'}`}`}
                     style={v == null ? undefined : { height: `${hi > lo ? 20 + 80 * ((v - lo) / (hi - lo)) : 100}%` }}
                 />
             ))}
@@ -132,7 +132,7 @@ function Night({ sleep, timezone, className = '' }: { sleep: Sleep; timezone: st
                         {stages.map((s, i) => (
                             <span
                                 key={i}
-                                className={`absolute rounded-[1px] ${stageOrder[s.row]}`}
+                                className={`absolute ${stageOrder[s.row]}`}
                                 style={{
                                     left: `${(s.start / length) * 100}%`,
                                     width: `${((s.end - s.start) / length) * 100}%`,

@@ -9,18 +9,17 @@ export const focusRing = `${ring} focus-visible:-outline-offset-2`;
 export const buttonRing = `${ring} focus-visible:outline-offset-2`;
 
 // An input is a filled well; focus turns its 2px edge volt.
-export const box = `w-full min-w-0 rounded-control border-2 border-transparent bg-soft px-3 font-medium text-fg outline-none placeholder:text-mute focus-visible:border-accent data-disabled:opacity-50 disabled:text-mute disabled:cursor-not-allowed [&[readonly]]:text-mute [&[readonly]]:cursor-default`;
+export const box = `w-full min-w-0 border-2 border-transparent bg-soft px-3 font-medium text-fg outline-none placeholder:text-mute focus-visible:border-accent data-disabled:opacity-50 disabled:text-mute disabled:cursor-not-allowed [&[readonly]]:text-mute [&[readonly]]:cursor-default`;
 
 export const control = `h-control ${box}`;
 
 // A popup keeps the page's 16px gutter from the screen's edges, so it fits a phone.
-export const popup =
-    'z-50 max-w-[calc(100vw-2rem)] rounded-card border border-line bg-card p-1 text-fg outline-none shadow-popup';
+export const popup = 'z-50 max-w-[calc(100vw-2rem)] border border-line bg-card p-1 text-fg outline-none shadow-popup';
 
-export const item = `flex h-row cursor-pointer items-center gap-2 rounded-control px-2 select-none data-disabled:cursor-default data-disabled:opacity-50 data-highlighted:bg-soft ${focusRing}`;
+export const item = `flex h-row cursor-pointer items-center gap-2 px-2 select-none data-disabled:cursor-default data-disabled:opacity-50 data-highlighted:bg-soft ${focusRing}`;
 
 // A surface that groups related content.
-export const card = 'rounded-card bg-card p-4';
+export const card = 'bg-card p-4';
 
 export const fade =
     'transition-opacity duration-100 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none';

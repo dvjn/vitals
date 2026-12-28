@@ -16,7 +16,7 @@ export function TopBar() {
     const path = page.url.split('?')[0];
     return (
         <header className="flex h-bar items-center gap-2 border-b-2 border-fg sm:gap-3">
-            <Link href="/" aria-label={`${page.props.name}, home`} className={`mr-auto rounded-control ${buttonRing}`}>
+            <Link href="/" aria-label={`${page.props.name}, home`} className={`mr-auto ${buttonRing}`}>
                 <Brand name={page.props.name} />
             </Link>
             <nav aria-label="App" className="flex items-center gap-2 sm:gap-3">
@@ -56,9 +56,9 @@ function UserMenu({ path }: { path: string }) {
                     <button
                         type="button"
                         aria-label={`${user.name}, account menu`}
-                        className={`flex h-control cursor-pointer items-center gap-2 rounded-control pr-2 hover:bg-soft data-open:bg-soft ${buttonRing}`}
+                        className={`flex h-control cursor-pointer items-center gap-2 pr-2 hover:bg-soft data-open:bg-soft ${buttonRing}`}
                     >
-                        <span className="grid size-control place-items-center rounded-control bg-soft type-display text-base">
+                        <span className="grid size-control place-items-center bg-soft type-display text-base">
                             {initials || '?'}
                         </span>
                         <span className="max-w-40 truncate font-semibold max-md:hidden">{user.name}</span>

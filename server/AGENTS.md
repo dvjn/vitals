@@ -136,7 +136,7 @@ Interactive components (popups, menus, listboxes, dialogs, keyboard navigation) 
 ## UI Conventions
 
 - Look: bold and sporty. Barlow for body text; Barlow Condensed in italic capitals (`type-display`) for headings, buttons and headline numbers, and in spaced capitals (`type-label`) for labels and table heads. Near-black and white surfaces with volt (`accent`) as the one loud colour.
-- Shapes: tight corners (`rounded-control` 4px on controls, `rounded-card` 6px on cards); the card that leads a page has its bottom-right corner cut (`cut-corner`). Content sits on `card` surfaces (`card` in `components/ui/styles.ts`) over `bg`, separated by small gaps rather than borders.
+- Shapes: every corner is square; only true circles (route start and end points) are round. The card that leads a page has its bottom-right corner cut (`cut-corner`). Content sits on `card` surfaces (`card` in `components/ui/styles.ts`) over `bg`, separated by small gaps rather than borders.
 - Sizes: `h-row` (36px) for nav, menu and list rows; `h-control` (40px) for buttons and inputs; `h-bar` (56px) for the top bar and dialog headers. Otherwise standard Tailwind steps; no bracketed pixel values.
 - One 16px gutter (`px-4`). Layouts work at phone width with no horizontal page scroll.
 - Colours come from the tokens in `resources/css/app.css` (`bg`, `card`, `fg`, `mute`, `line`, `soft`, `accent`, `accent-text`, `danger`, per measurement `hr`, `sleep`, `steps`, `run`, `hrv`, per kind of activity `walk`, `ride`, `other`, and per stage of sleep `stage-awake`, `stage-rem`, `stage-light`, `stage-deep`), which switch with the system's light or dark mode. Volt is unreadable as text on light surfaces: use `accent-text` for accent-coloured text.
