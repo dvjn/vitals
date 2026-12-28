@@ -1,7 +1,5 @@
 package dev.dvjn.vitals.sync
 
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
@@ -18,7 +16,7 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 
 /** One page of a type's history, newest first; its records are made as they're taken. */
-class RecordPage(val records: Sequence<UploadRecord>, val size: Int, val nextPageToken: String?)
+class RecordPage(val records: Sequence<UploadRecord>, val nextPageToken: String?)
 
 /** One page of a type's changes. */
 class ChangesPage(
@@ -67,7 +65,6 @@ class HealthConnectSource(
         }
         return RecordPage(
             response.records.asSequence().mapNotNull { it.toUpload() },
-            response.records.size,
             response.pageToken?.takeIf { it.isNotEmpty() },
         )
     }
@@ -119,11 +116,9 @@ class HealthConnectSource(
         /** Health Connect's rate limit, however the client library hands it over. */
         fun isRateLimit(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any { t ->
             val message = t.message.orEmpty().lowercase()
-            "rate limit" in message || "quota" in message ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && t.isPlatformRateLimit())
+            "rate limit" in message || "quota" in message || t.isPlatformRateLimit()
         }
 
-        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         private fun Throwable.isPlatformRateLimit(): Boolean =
             this is android.health.connect.HealthConnectException &&
                 errorCode == android.health.connect.HealthConnectException.ERROR_RATE_LIMIT_EXCEEDED

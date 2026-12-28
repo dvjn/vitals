@@ -111,8 +111,6 @@ fun SettingsScreen(
                 headlineContent = { Text(if (signingOut) "Signing out…" else "Sign out", color = scheme.error) },
             )
         }
-
-        DebugPanel(container)
     }
 
     if (confirming) {

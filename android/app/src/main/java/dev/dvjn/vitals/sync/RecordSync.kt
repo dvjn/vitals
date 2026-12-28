@@ -235,17 +235,9 @@ class RecordSync(
                 wait = wait.multipliedBy(3)
             }
         }
-        val result: BatchResult = sent
         sentThisRun += batch.records + batch.deletions
-        store.updateKind(type.kind) {
-            it.copy(
-                recordsSent = it.recordsSent + batch.records,
-                deletionsSent = it.deletionsSent + batch.deletions,
-                result = it.result + result,
-            )
-        }
         if (sentThisRun % 20_000 < batch.records + batch.deletions) {
-            Breadcrumbs.add("${type.kind} sent ${batch.records}+${batch.deletions} in ${batch.bytes} bytes: $result")
+            Breadcrumbs.add("${type.kind} sent ${batch.records}+${batch.deletions} in ${batch.bytes} bytes: $sent")
         }
         show(progress.copy(sentThisRun = sentThisRun))
     }

@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -73,8 +72,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (_: SignedOutException) {
             Result.success()
         } catch (e: CancellationException) {
-            val reason = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stopReason else -1
-            Reporter.log("Sync stopped before it finished: ${stopReasonName(reason)} (stop reason $reason), asked=$asked, attempt=$runAttemptCount", "sync worker")
+            Reporter.log("Sync stopped before it finished: stop reason $stopReason (JobParameters.STOP_REASON_*), asked=$asked, attempt=$runAttemptCount", "sync worker")
             throw e
         } catch (e: Throwable) {
             Reporter.error(e, "sync worker")
@@ -82,16 +80,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
     }
 
-    /** What Android shows for expedited work before Android 12. */
-    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(null)
-
     private suspend fun goForeground(): Boolean = try {
-        setForeground(foregroundInfo(null))
+        setForeground(ForegroundInfo(NOTIFICATION, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
         true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        // Android 12 and newer refuse a foreground service started from the background.
+        // Android refuses a foreground service started from the background.
         Breadcrumbs.add("sync runs without a foreground service: $e")
         false
     }
@@ -106,17 +101,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
     }
 
-    private fun foregroundInfo(p: SyncProgress?): ForegroundInfo =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(NOTIFICATION, notification(p), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(NOTIFICATION, notification(p))
-        }
-
     private fun notification(p: SyncProgress?): Notification {
         val context = applicationContext
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
+        if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Sync", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Shows a sync while it sends Health Connect records."
@@ -205,27 +193,5 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         /** Whether some record type's history hasn't all been sent: a backfill is under way, or yet to start. */
         private fun historyPending(state: SyncState): Boolean =
             RECORD_TYPES.none { state.kinds[it.kind] != null } || state.kinds.values.any { !it.exhausted }
-
-        private fun stopReasonName(reason: Int): String = when (reason) {
-            -1, -512 -> "unknown"
-            -256 -> "not stopped"
-            -128 -> "foreground service timed out"
-            1 -> "cancelled by the app"
-            2 -> "preempted"
-            3 -> "timed out"
-            4 -> "device state"
-            5 -> "battery not low no longer met"
-            6 -> "charging no longer met"
-            7 -> "connectivity lost"
-            8 -> "device idle no longer met"
-            9 -> "storage not low no longer met"
-            10 -> "quota spent"
-            11 -> "background restriction"
-            12 -> "app standby"
-            13 -> "stopped by the user"
-            14 -> "system processing"
-            15 -> "estimated run time changed"
-            else -> "other"
-        }
     }
 }

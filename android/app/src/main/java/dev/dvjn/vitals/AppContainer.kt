@@ -2,7 +2,6 @@ package dev.dvjn.vitals
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
 import androidx.core.content.edit
 import dev.dvjn.vitals.api.VitalsApi
 import dev.dvjn.vitals.auth.Auth
@@ -67,14 +66,10 @@ class AppContainer(val context: Context) {
      */
     fun reportInterruptedSync() {
         val since = syncState.state.value.runningSince ?: return
-        val exit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                context.getSystemService(ActivityManager::class.java)
-                    .getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull()
-            }.getOrNull()?.let { "exit reason ${it.reason} (${it.description ?: "no description"}), importance ${it.importance}, at ${Instant.ofEpochMilli(it.timestamp)}" }
-        } else {
-            null
-        }
+        val exit = runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull()
+        }.getOrNull()?.let { "exit reason ${it.reason} (${it.description ?: "no description"}), importance ${it.importance}, at ${Instant.ofEpochMilli(it.timestamp)}" }
         Reporter.log("Sync running since $since ended with its process: ${exit ?: "exit reason unknown"}", "launch")
         scope.launch { syncState.update { if (it.runningSince == since) it.copy(runningSince = null) else it } }
     }

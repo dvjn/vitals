@@ -1,6 +1,5 @@
 package dev.dvjn.vitals.sync
 
-import dev.dvjn.vitals.api.BatchResult
 import dev.dvjn.vitals.api.json
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,7 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
-/** Where one record type's sync stands, and what the server made of what it sent. */
+/** Where one record type's sync stands. */
 @Serializable
 data class KindState(
     /** The changes token to read from; set once the type's history has been sent. */
@@ -22,9 +21,6 @@ data class KindState(
     /** How far back history is read: the type's oldest record, or, after a token expired, a day before the last sync. */
     val historyFloor: String? = null,
     val lastSyncAt: String? = null,
-    val recordsSent: Long = 0,
-    val deletionsSent: Long = 0,
-    val result: BatchResult = BatchResult(),
 ) {
     /** The type's history has all been sent, back to its oldest record: it has a changes token to read from. */
     val exhausted: Boolean get() = changesToken != null

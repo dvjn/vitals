@@ -82,3 +82,18 @@ class BatchesTest {
         assertEquals("gone", d["id"]!!.jsonPrimitive.content)
     }
 }
+
+/** Splits records and deletions into batches, as [BatchBuilder] does. */
+private fun batches(
+    records: List<UploadRecord>,
+    deleted: List<DeletedRecord>,
+    maxItems: Int = MAX_BATCH_ITEMS,
+    maxBytes: Int = MAX_BATCH_BYTES,
+): List<Batch> {
+    val builder = BatchBuilder(maxItems, maxBytes)
+    val out = mutableListOf<Batch>()
+    records.forEach { r -> builder.add(r)?.let(out::add) }
+    deleted.forEach { d -> builder.add(d)?.let(out::add) }
+    builder.finish()?.let(out::add)
+    return out
+}

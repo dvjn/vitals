@@ -1,16 +1,14 @@
 package dev.dvjn.vitals.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -35,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.HealthConnectClient
 import dev.dvjn.vitals.AppContainer
 import dev.dvjn.vitals.api.Connection
 import dev.dvjn.vitals.sync.SyncProgress
@@ -80,21 +77,10 @@ private fun Status(container: AppContainer, access: AccessState, onError: () -> 
     val context = LocalContext.current
     val state by container.syncState.state.collectAsState()
     val progress by container.sync.progress.collectAsState()
-    val syncNow = rememberSyncNow(container)
     val a = access.access ?: return
     val p = progress
     val pending = a.allowed.any { state.kinds[it.kind]?.exhausted != true }
     when {
-        !a.available -> {
-            val update = a.sdk == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
-            StatusCard(
-                Kind.Attention,
-                "Needs attention",
-                if (update) "Health Connect needs an update." else "Health Connect isn't installed.",
-            ) {
-                Button(onClick = { openHealthConnectStore(context) }) { Text(if (update) "Update Health Connect" else "Get Health Connect") }
-            }
-        }
         a.allowed.isEmpty() -> StatusCard(Kind.Attention, "Needs attention", "Vitals can't read Health Connect yet.") {
             // After two refusals Health Connect stops asking; access is then given in its own settings.
             Button(onClick = if (access.asked) ({ openHealthConnect(context) }) else access.request) { Text("Allow access") }
@@ -106,7 +92,7 @@ private fun Status(container: AppContainer, access: AccessState, onError: () -> 
             "Sync failed ${formatWhenInline(state.lastErrorAt ?: state.lastRunAt)}.",
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = syncNow) { Text("Sync now") }
+                Button(onClick = container::syncNow) { Text("Sync now") }
                 if (state.lastErrorTrace != null) {
                     TextButton(onClick = onError) { Text("Details") }
                 }
@@ -116,13 +102,13 @@ private fun Status(container: AppContainer, access: AccessState, onError: () -> 
             Kind.Busy,
             "Syncing history",
             state.historyThrough?.let { "Sent back to ${formatDay(it)}." } ?: "Starts with the next sync.",
-        ) { OnVoltButton("Sync now", syncNow) }
+        ) { OnVoltButton("Sync now", container::syncNow) }
         else -> StatusCard(
             Kind.Fine,
             "Up to date",
             "Synced ${formatWhenInline(state.lastSuccessAt)} · " +
                 if (a.backgroundOk) "syncs ${intervalPhrase(container.syncMinutes)}" else "syncs only while open",
-        ) { OnVoltButton("Sync now", syncNow) }
+        ) { OnVoltButton("Sync now", container::syncNow) }
     }
 }
 
@@ -160,7 +146,8 @@ private fun StatusCard(kind: Kind, headline: String, supporting: String, action:
             Text(headline, style = MaterialTheme.typography.headlineMedium)
             Text(supporting, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(16.dp))
-            action()
+            // As tall as a button whatever it holds, so the page doesn't move when a sync's progress bar takes the button's place.
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) { action() }
         }
     }
 }
@@ -175,22 +162,6 @@ private fun OnVoltButton(text: String, onClick: () -> Unit) {
     ) { Text(text) }
 }
 
-/**
- * Asks, once, to show notifications (Android 13 and newer), where a long
- * sync shows its progress; the sync starts whatever the answer.
- */
-@Composable
-private fun rememberSyncNow(container: AppContainer): () -> Unit {
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    return {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !container.askedNotifications) {
-            container.askedNotifications = true
-            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        container.syncNow()
-    }
-}
-
 /** Health Connect as a source, opening its permissions. */
 @Composable
 private fun HealthConnectSource(a: Access, onOpen: () -> Unit) {
@@ -203,10 +174,7 @@ private fun HealthConnectSource(a: Access, onOpen: () -> Unit) {
     )
 }
 
-/** Health Connect's state in a word: Allowed, Needs access, or Not installed. */
+/** Health Connect's state in a word: Allowed or Needs access. */
 @Composable
-fun HealthConnectStatus(a: Access) = when {
-    !a.available -> StatusText("Not installed", Tone.Bad)
-    a.missing.isEmpty() -> StatusText("Allowed", Tone.Good)
-    else -> StatusText("Needs access", Tone.Bad)
-}
+fun HealthConnectStatus(a: Access) =
+    if (a.missing.isEmpty()) StatusText("Allowed", Tone.Good) else StatusText("Needs access", Tone.Bad)
