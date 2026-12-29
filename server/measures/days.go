@@ -123,15 +123,17 @@ func Rebuild(ctx context.Context, userID int64) (busy bool, err error) {
 			return false, err
 		}
 		sources, kinds := mapped()
-		names := make([]string, 0, len(Map))
+		var names, from, of []string
 		for _, m := range Map {
-			names = append(names, m.Name)
+			for _, r := range m.Readings {
+				names, from, of = append(names, m.Name), append(from, r.Source), append(of, r.Kind)
+			}
 		}
-		// What no kind of the map gives now would never be read again.
+		// What the map no longer reads would stay as it is for good.
 		if _, err := db.Exec(ctx, `
-			delete from measure_totals where user_id = ? and (measure <> all(?::text[])
-				or (source, kind) not in (select * from unnest(?::text[], ?::text[])))`,
-			userID, names, sources, kinds); err != nil {
+			delete from measure_totals where user_id = ?
+				and (measure, source, kind) not in (select * from unnest(?::text[], ?::text[], ?::text[]))`,
+			userID, names, from, of); err != nil {
 			return false, err
 		}
 		if _, err := db.Exec(ctx, `
@@ -368,7 +370,6 @@ func readTotals(ctx context.Context, userID int64, m Read, days []string) error 
 				(v.j #>> '{}')::float8 * ?::float8 as x
 			from `+currentOn+`
 			cross join lateral jsonb_path_query(r.payload, (?::text || '.double()')::jsonpath, '{}', true) as v(j)
-			where `+r.isValue(`(v.j #>> '{}')::float8`)+`
 		) v
 		group by starts_at, origin`,
 		userID, m.Measure.Name, r.Source, r.Kind, r.Factor, days, userID, r.Source, r.Kind, r.Path)

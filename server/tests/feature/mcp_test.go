@@ -346,15 +346,17 @@ func TestMCPAggregatesReadEachDayFromOneOrigin(t *testing.T) {
 	}
 }
 
-func TestMCPSaysWhenOneAnswerMixesKinds(t *testing.T) {
+func TestMCPSaysWhenDaysAreComeByDifferently(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	storeRows(t, client, user.ID,
-		rawRow{kind: "health.daily_oxygen_saturation", at: "2026-03-01T00:00:00Z", payload: map[string]any{"average percentage": "96", "data source": "Band"}},
-		// A minute without a reading is exported as 50.
-		rawRow{kind: "health.oxygen_saturation", at: "2026-03-02T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "50.0", "data source": "Band"}},
-		rawRow{kind: "health.oxygen_saturation", at: "2026-03-02T02:01:00Z", payload: map[string]any{"oxygen saturation percentage": "94", "data source": "Band"}},
-		rawRow{kind: "health.oxygen_saturation", at: "2026-03-03T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "50.0", "data source": "Band"}})
+	storeRowsFrom(t, client, user.ID, "google_health",
+		rawRow{kind: "daily_oxygen_saturation", at: "2026-03-01T00:00:00Z", payload: map[string]any{"dailyOxygenSaturation": map[string]any{"averagePercentage": 96}}},
+		rawRow{kind: "oxygen_saturation", at: "2026-03-02T02:00:00Z", payload: map[string]any{"oxygenSaturation": map[string]any{"percentage": 94}}})
+	storeRowsFrom(t, client, user.ID, "health_connect", phoneSteps("2026-03-01T08:00:00Z", "com.example.band", 10))
+	storeRows(t, client, user.ID, steps("2026-03-02T08:00:00Z", "Band", "20"),
+		dailyRow("health.daily_oxygen_saturation", "2026-02-28", "average percentage", "95"),
+		// An export's own readings aren't in the measure.
+		rawRow{kind: "health.oxygen_saturation", at: "2026-03-03T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "70"}})
 	session := mcpSession(t, client, readToken(t, client, user.ID))
 	aggregate := func(args map[string]any) mcpAggregate {
 		return callTool[mcpAggregate](t, client, session, "aggregate", args)
@@ -362,20 +364,21 @@ func TestMCPSaysWhenOneAnswerMixesKinds(t *testing.T) {
 
 	days := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "from": "2026-03-01", "to": "2026-03-03"})
 	if len(days.Points) != 2 || days.Points[1].Value != 94 || len(days.Notes) != 1 || !strings.Contains(days.Notes[0], "mixes methods") ||
-		!slices.Equal(days.Points[0].ReadFrom, []string{"google-takeout health.daily_oxygen_saturation"}) ||
-		!slices.Equal(days.Points[1].ReadFrom, []string{"google-takeout health.oxygen_saturation"}) {
+		!slices.Equal(days.Points[0].ReadFrom, []string{"google_health daily_oxygen_saturation"}) ||
+		!slices.Equal(days.Points[1].ReadFrom, []string{"google_health oxygen_saturation"}) {
 		t.Fatalf("days = %+v", days)
 	}
-	if one := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "from": "2026-03-02", "to": "2026-03-02"}); len(one.Notes) != 0 || one.Points[0].ReadFrom != nil {
-		t.Fatalf("one = %+v", one)
+	// Two sources' figures for the day are one method, and so are two counts.
+	for _, args := range []map[string]any{
+		{"measure": "spo2", "timezone": "UTC", "from": "2026-02-28", "to": "2026-03-01"},
+		{"measure": "steps", "timezone": "UTC", "from": "2026-03-01", "to": "2026-03-02"},
+	} {
+		if one := aggregate(args); len(one.Points) != 2 || len(one.ReadFrom) != 2 || len(one.Notes) != 0 || one.Points[0].ReadFrom != nil {
+			t.Fatalf("one = %+v", one)
+		}
 	}
-	minutes := aggregate(map[string]any{"measure": "spo2", "timezone": "UTC", "bucket": "minute", "from": "2026-03-02T02:00", "to": "2026-03-02T02:05"})
-	if len(minutes.Points) != 1 || minutes.Points[0].Value != 94 {
-		t.Fatalf("minutes = %+v", minutes)
-	}
-	// The raw kind keeps them, and says what they are.
 	raw := aggregate(map[string]any{"source": "google-takeout", "kind": "health.oxygen_saturation", "path": "oxygen saturation percentage", "timezone": "UTC"})
-	if raw.Points[0].Count != 2 || !strings.Contains(strings.Join(raw.Notes, " "), "stores 50 where it has no reading") {
+	if len(raw.Points) != 1 || raw.Points[0].Value != 70 {
 		t.Fatalf("raw = %+v", raw)
 	}
 
@@ -390,11 +393,11 @@ func TestMCPSaysWhenOneAnswerMixesKinds(t *testing.T) {
 		}
 	}
 	whole := callTool[summary](t, client, session, "summary", map[string]any{"from": "2026-03-01", "to": "2026-03-03", "timezone": "UTC"})
-	if len(whole.Period.Measures) != 1 || !strings.Contains(whole.Period.Measures[0].Note, "mixes methods") || len(whole.Period.Measures[0].ReadFrom) != 2 {
+	if m := whole.Period.Measures; len(m) != 2 || m[0].Note != "" || !strings.Contains(m[1].Note, "mixes methods") || len(m[1].ReadFrom) != 2 {
 		t.Fatalf("whole = %+v", whole)
 	}
 	compared := callTool[summary](t, client, session, "summary", map[string]any{"from": "2026-03-01", "compare_from": "2026-03-02", "timezone": "UTC"})
-	if !strings.Contains(compared.Note, "for spo2") || compared.Period.Measures[0].Note != "" {
+	if !strings.Contains(compared.Note, "for spo2:") || compared.Period.Measures[1].Note != "" {
 		t.Fatalf("compared = %+v", compared)
 	}
 }

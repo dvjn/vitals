@@ -615,9 +615,12 @@ func rank(s Session) int {
 	return 20 + source
 }
 
-// link puts records of the same sleep or workout together. A record is a
-// copy of the preferred one it shares most time with, at least half of the
-// longer of the two.
+// link puts records of the same sleep or workout together, under the
+// preferred one. A workout is a copy of the one it shares most time with, at
+// least half of the longer of the two: a walk within a long activity is its
+// own. A person sleeps once at a time, so a sleep is a copy when the ones
+// kept cover half of it between them, as when one source holds a night in two
+// parts; it goes under the one it shares most time with.
 func link(sessions []Session) []Occasion {
 	order := slices.Clone(sessions)
 	slices.SortStableFunc(order, func(a, b Session) int {
@@ -628,10 +631,18 @@ func link(sessions []Session) []Occasion {
 	// Which of them started on each day, so each is compared with few.
 	started := map[int64][]int{}
 	for _, s := range order {
+		var near []int
+		for d := day(s.Start) - 1; d <= max(day(s.Start)+1, day(s.End)); d++ {
+			near = append(near, started[d]...)
+		}
 		best, most := -1, 0.0
-		for d := day(s.Start) - 1; d <= day(s.Start)+1; d++ {
-			for _, i := range started[d] {
-				if shared := overlap(out[i].Session, s); shared >= 0.5 && shared > most {
+		if s.Type != Sleep || covered(s, out, near) >= 0.5 {
+			for _, i := range near {
+				shared := overlap(out[i].Session, s)
+				if s.Type == Sleep {
+					shared = within(s, out[i].Session)
+				}
+				if shared > most && (s.Type == Sleep || shared >= 0.5) {
 					best, most = i, shared
 				}
 			}
@@ -643,8 +654,72 @@ func link(sessions []Session) []Occasion {
 			out[best].Copies = append(out[best].Copies, s)
 		}
 	}
+	for i := range out {
+		out[i].leadWithDistance()
+	}
 	slices.SortStableFunc(out, func(a, b Occasion) int { return b.Start.Compare(a.Start) })
 	return out
+}
+
+// leadWithDistance puts a copy that has a distance before a workout that has
+// none, unless the copy lacks something else the workout has. Its numbers
+// are then all of the one record.
+func (o *Occasion) leadWithDistance() {
+	has := func(v *float64) bool { return v != nil && *v > 0 }
+	if o.Type != Workout || has(o.DistanceMeters) || o.FileName != "" {
+		return
+	}
+	numbers := func(s Session) []*float64 {
+		return []*float64{s.MovingSeconds, s.AscentMeters, s.AvgHeartRate, s.MaxHeartRate, s.EnergyKcal, s.Steps}
+	}
+	for i, c := range o.Copies {
+		held := numbers(c)
+		loses := slices.ContainsFunc(numbers(o.Session), func(v *float64) bool {
+			lost := has(v) && !has(held[0])
+			held = held[1:]
+			return lost
+		})
+		if has(c.DistanceMeters) && !loses {
+			o.Copies = slices.Insert(slices.Delete(o.Copies, i, i+1), 0, o.Session)
+			o.Session = c
+			return
+		}
+	}
+}
+
+// within is the part of a session that another covers.
+func within(s, other Session) float64 {
+	return covered(s, []Occasion{{Session: other}}, []int{0})
+}
+
+// covered is the part of a session that the chosen occasions cover together.
+func covered(s Session, all []Occasion, chosen []int) float64 {
+	spans := make([]Session, 0, len(chosen))
+	for _, i := range chosen {
+		if o := all[i].Session; !o.Start.After(s.End) && !o.End.Before(s.Start) {
+			spans = append(spans, o)
+		}
+	}
+	length := s.End.Sub(s.Start)
+	if length <= 0 {
+		return float64(min(len(spans), 1))
+	}
+	slices.SortFunc(spans, func(a, b Session) int { return a.Start.Compare(b.Start) })
+	var shared time.Duration
+	at := s.Start
+	for _, o := range spans {
+		start, end := at, s.End
+		if o.Start.After(start) {
+			start = o.Start
+		}
+		if o.End.Before(end) {
+			end = o.End
+		}
+		if end.After(start) {
+			shared, at = shared+end.Sub(start), end
+		}
+	}
+	return float64(shared) / float64(length)
 }
 
 // overlap is the part of the longer of two sessions that both cover.

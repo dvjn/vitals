@@ -291,8 +291,7 @@ func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][
 				cross join lateral jsonb_path_query(r.payload, ?::jsonpath, '{}', true) as v(j)
 				cross join lateral (select (jsonb_path_query_first(`+value+`, '$.double()', '{}', true) #>> '{}')::float8 as x) x
 				where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted
-					and r.recorded_at >= ? and r.recorded_at < ? and x.x is not null
-					and `+r.isValue("x.x")+` and `+IsLatest+`
+					and r.recorded_at >= ? and r.recorded_at < ? and x.x is not null and `+IsLatest+`
 			) v
 			where at >= ? and at < ?
 			group by 1, 4 order by 1, 4`,

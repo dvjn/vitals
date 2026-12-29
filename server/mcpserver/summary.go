@@ -55,7 +55,7 @@ type periodMeasure struct {
 	From    []string `json:"read_from" jsonschema:"the source, kind and origin the days were read from, most days first"`
 	Note    string   `json:"note,omitempty"`
 
-	kinds []string
+	methods []string
 }
 
 type periodSleep struct {
@@ -103,12 +103,12 @@ func (t tools) summary(ctx context.Context, in summaryInput) (summaryOutput, err
 		return out, err
 	}
 	if differ := differing(out.Period, out.Compared); len(differ) > 0 {
-		out.Note = strings.TrimSpace(out.Note + " The two ranges are read from different kinds of record for " + strings.Join(differ, ", ") + ". " + mixedMethods)
+		out.Note = strings.TrimSpace(out.Note + " Between the two ranges, for " + strings.Join(differ, ", ") + ": " + mixedMethods)
 	}
 	return out, nil
 }
 
-// differing is the measures two ranges read from different kinds.
+// differing is the measures two ranges come by differently.
 func differing(a period, b *period) []string {
 	var out []string
 	if b == nil {
@@ -116,7 +116,7 @@ func differing(a period, b *period) []string {
 	}
 	for _, x := range a.Measures {
 		for _, y := range b.Measures {
-			if x.Measure == y.Measure && !slices.Equal(x.kinds, y.kinds) {
+			if x.Measure == y.Measure && !slices.Equal(x.methods, y.methods) {
 				out = append(out, x.Measure)
 			}
 		}
@@ -168,8 +168,10 @@ func (t tools) period(ctx context.Context, fromText, toText string, loc *time.Lo
 		for _, r := range ranked(read) {
 			row.From = append(row.From, r.Source+" "+r.Kind+": "+r.Origin)
 		}
-		if row.kinds = kindsRead(read); len(row.kinds) > 1 {
-			row.Note = "Its days are read from different kinds of record. " + mixedMethods
+		if row.methods = methodsOf(m, read); len(row.methods) > 1 {
+			row.Note = mixedMethods
+		}
+		if len(row.From) > 1 {
 			for i, r := range ranked(read) {
 				row.From[i] += fmt.Sprintf(" (days: %d)", r.Days)
 			}

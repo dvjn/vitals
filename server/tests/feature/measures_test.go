@@ -1,6 +1,8 @@
 package feature_test
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -189,6 +191,91 @@ func TestRecordsOfOneWorkoutAreLinkedAndNoneIsLost(t *testing.T) {
 	}
 }
 
+func googleRow(kind, id, field, start, end string, fields map[string]any) rawRow {
+	fields["interval"] = map[string]any{"startTime": start, "endTime": end}
+	return rawRow{kind: kind, id: id, at: start, payload: map[string]any{field: fields}}
+}
+
+func googleSleep(id, start, end, asleep string) rawRow {
+	return googleRow("sleep", id, "sleep", start, end, map[string]any{"summary": map[string]any{
+		"minutesAsleep": asleep, "stagesSummary": []any{map[string]any{"type": "LIGHT", "minutes": asleep}}}})
+}
+
+func TestANightOneSourceHoldsInPartsIsCountedOnce(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRowsFrom(t, client, user.ID, "google_health",
+		googleSleep("first", "2026-03-01T22:00:00Z", "2026-03-02T01:00:00Z", "170"),
+		googleSleep("second", "2026-03-02T02:30:00Z", "2026-03-02T04:30:00Z", "110"),
+		googleSleep("early", "2026-03-02T21:00:00Z", "2026-03-02T22:00:00Z", "55"))
+	storeRows(t, client, user.ID,
+		sleep("whole", "STAGES", "2026-03-01T22:00:00Z", "2026-03-02T04:30:00Z", "280"),
+		// Only an hour of this night is held by the other source.
+		sleep("long", "STAGES", "2026-03-02T21:00:00Z", "2026-03-03T05:00:00Z", "400"),
+		sleep("nap", "CLASSIC", "2026-03-03T10:00:00Z", "2026-03-03T10:30:00Z", "30"))
+
+	found := func(from, to string) map[string][]string {
+		all, err := measures.Sessions(client.Context(), user.ID, measures.Sleep, day(from), day(to))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]string{}
+		for _, o := range all {
+			out[o.ExternalID] = []string{}
+			for _, c := range o.Copies {
+				out[o.ExternalID] = append(out[o.ExternalID], c.ExternalID)
+			}
+		}
+		return out
+	}
+	want := map[string][]string{"first": {"whole"}, "second": {}, "early": {}, "long": {}, "nap": {}}
+	if got := found("2026-03-01", "2026-03-04"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+	// A day read alone finds the same.
+	for _, d := range []string{"2026-03-01", "2026-03-02", "2026-03-03"} {
+		for id, copies := range found(d, day(d).AddDate(0, 0, 1).Format(time.DateOnly)) {
+			if !slices.Equal(copies, want[id]) {
+				t.Errorf("on %s, %s has %v", d, id, copies)
+			}
+		}
+	}
+}
+
+func TestAWorkoutIsLedByACopyWithItsDistanceUnlessThatLosesSomething(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	exercise := func(id, start, end string, fields map[string]any) rawRow {
+		fields["exercise_id"], fields["exercise_start"], fields["exercise_end"], fields["activity_name"] = id, start, end, "Run"
+		return rawRow{kind: "health.user_exercises", id: id, at: start, payload: fields}
+	}
+	google := func(id, start, end string) rawRow {
+		return googleRow("exercise", id, "exercise", start, end, map[string]any{"exerciseType": "RUNNING", "activeDuration": "1700s",
+			"metricsSummary": map[string]any{"distanceMillimeters": 5000000}})
+	}
+	storeRows(t, client, user.ID,
+		exercise("bare", "2026-03-01T08:00:00Z", "2026-03-01T08:30:00Z", map[string]any{"tracker_total_distance_mm": "0"}),
+		exercise("heart", "2026-03-02T08:00:00Z", "2026-03-02T08:30:00Z", map[string]any{"tracker_avg_heart_rate": "140"}),
+		exercise("far", "2026-03-03T08:00:00Z", "2026-03-03T08:30:00Z", map[string]any{"tracker_total_distance_mm": "4900000"}))
+	storeRowsFrom(t, client, user.ID, "google_health",
+		google("one", "2026-03-01T08:00:00Z", "2026-03-01T08:30:00Z"),
+		google("two", "2026-03-02T08:00:00Z", "2026-03-02T08:30:00Z"),
+		google("three", "2026-03-03T08:00:00Z", "2026-03-03T08:30:00Z"))
+
+	all, err := measures.Sessions(client.Context(), user.ID, measures.Workout, day("2026-03-01"), day("2026-03-04"))
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	for i, want := range []string{"far", "heart", "one"} {
+		if o := all[i]; o.ExternalID != want || len(o.Copies) != 1 {
+			t.Errorf("%s leads, not %s: %+v", o.ExternalID, want, o)
+		}
+	}
+	if led := all[2]; *led.DistanceMeters != 5000 || *led.MovingSeconds != 1700 || led.Copies[0].ExternalID != "bare" {
+		t.Fatalf("led = %+v", led)
+	}
+}
+
 func TestStagesStoredAfterTheirSleepAreReadIntoIt(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
@@ -243,5 +330,36 @@ func TestARebuildReadsHistoryAndGoesOnAfterAStop(t *testing.T) {
 	}
 	if people, err := measures.Waiting(client.Context()); err != nil || len(people) != 0 {
 		t.Fatalf("waiting = %v", people)
+	}
+}
+
+func TestANewMapDropsTheTotalsOfAKindItNoLongerReads(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		rawRow{kind: "health.oxygen_saturation", at: "2026-03-01T02:00:00Z", payload: map[string]any{"oxygen saturation percentage": "70"}},
+		steps("2026-03-01T08:00:00Z", "Band", "10"))
+	// As an older map left them: a kind it read, and one still read for
+	// another measure.
+	for _, query := range []string{
+		`update measure_builds set version = version - 1`,
+		`insert into measure_totals select id, 'spo2', '2026-03-01 02:00Z', 'google-takeout', 'health.oxygen_saturation', 'Band', 1, 70, 70, 70 from users`,
+		`insert into measure_totals select id, 'distance', '2026-03-01 08:00Z', 'google-takeout', 'health.steps', 'Band', 1, 10, 10, 10 from users`,
+	} {
+		if _, err := db.Exec(client.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := jobs.QueueMeasures(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOf(t, client, `select count(*) from measure_totals where measure <> 'steps'`); n != 0 {
+		t.Fatalf("%d old totals left", n)
+	}
+	if n := countOf(t, client, `select count(*) from measure_totals`); n != 1 {
+		t.Fatalf("%d totals", n)
+	}
+	if n := countOf(t, client, `select count(*) from raw_records`); n != 2 {
+		t.Fatalf("%d records", n)
 	}
 }

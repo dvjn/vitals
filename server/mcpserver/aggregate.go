@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -70,7 +69,7 @@ type point struct {
 	Count    int64    `json:"count,omitempty"`
 	Distance *float64 `json:"distance_m,omitempty"`
 	Minutes  *float64 `json:"minutes,omitempty"`
-	ReadFrom []string `json:"read_from,omitempty" jsonschema:"the source and kind it was read from, when the points' differ"`
+	ReadFrom []string `json:"read_from,omitempty" jsonschema:"the source and kind it was read from, when some are days' own figures and others averages of readings"`
 }
 
 type bucket struct {
@@ -258,7 +257,7 @@ func (t tools) aggregateMeasure(ctx context.Context, in aggregateInput, m *measu
 		points := []point{}
 		all := map[measures.From]int{}
 		defer func() {
-			if len(kindsRead(all)) < 2 {
+			if len(methodsOf(m, all)) < 2 {
 				for i := range points {
 					points[i].ReadFrom = nil
 				}
@@ -348,7 +347,7 @@ func (t tools) aggregateMeasure(ctx context.Context, in aggregateInput, m *measu
 		}
 	}
 	if mixes {
-		out.Notes = append(out.Notes, "The points are read from different kinds of record, named in each one's read_from. "+mixedMethods)
+		out.Notes = append(out.Notes, mixedMethods+" Each point's read_from names its kind.")
 	}
 	for _, r := range ranked(used) {
 		if b.short {
@@ -429,8 +428,27 @@ func fold(m *measures.Measure, days []measures.Day) (point, map[measures.From]in
 	return p, read
 }
 
-// mixedMethods is what values read from several kinds are to be taken as.
-const mixedMethods = "Each kind may measure or work out its values in its own way, so an average over them, or a change from one to another, mixes methods."
+// mixedMethods is what to make of values that methodsOf tells apart.
+const mixedMethods = "Some days are a figure the source worked out for the day, and others the average of its readings, so an average over them, or a change from one to the other, mixes methods."
+
+// methodsOf is the ways the values of a measure were come by. A source's
+// figure for a day isn't the average of the readings it keeps, while a sum is
+// the same count whichever holds it.
+func methodsOf(m *measures.Measure, read map[measures.From]int) []string {
+	if m.Aggregate == measures.Sum {
+		return nil
+	}
+	var out []string
+	for from := range read {
+		if measures.Civil(from.Kind) {
+			out = appendNew(out, "day")
+		} else {
+			out = appendNew(out, "readings")
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // kindsRead is the sources and kinds that values were read from, in order.
 func kindsRead(read map[measures.From]int) []string {
@@ -601,11 +619,6 @@ func (t tools) aggregateKind(ctx context.Context, in aggregateInput, b bucket, l
 	}
 	if civil {
 		out.Notes = append(out.Notes, "This kind holds a value for each date, so the timezone doesn't move it.")
-	}
-	for _, m := range measures.Of(in.Source, in.Kind) {
-		if m.Reading.Blank != 0 {
-			out.Notes = append(out.Notes, fmt.Sprintf("Its source stores %g where it has no reading. Those are counted here; the %s measure leaves them out.", m.Reading.Blank, m.Measure.Name))
-		}
 	}
 	if len(measures.Of(in.Source, in.Kind)) > 0 {
 		out.Notes = append(out.Notes, "Several devices or apps may have recorded the same here, and all are counted; the "+measures.Of(in.Source, in.Kind)[0].Measure.Name+" measure reads one a day.")
