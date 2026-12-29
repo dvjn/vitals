@@ -58,9 +58,6 @@ func (t tools) describeKind(ctx context.Context, in describeInput) (describeOutp
 		if m.Reading.Factor != 1 {
 			gives += fmt.Sprintf(" times %g", m.Reading.Factor)
 		}
-		if m.Reading.Blank != 0 {
-			gives += fmt.Sprintf(", without those of %g, which its source stores where it has no reading", m.Reading.Blank)
-		}
 		out.Gives = append(out.Gives, gives)
 	}
 	switch measures.SessionType(in.Source, in.Kind) {
