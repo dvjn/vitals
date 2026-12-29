@@ -19,10 +19,11 @@ The pages are stock Material 3 components in the web app's colours. Each is its 
 
 Needs a JDK 21 (the root `mise.toml` installs one) and the Android SDK, at `ANDROID_HOME` or `sdk.dir` in `android/local.properties`. From the repository root:
 
-- `mise run android:check`: lint, unit tests and the debug APK
+- `mise run android:check`: lint, unit tests, and the debug and release APKs
 - `mise run android:build`: the debug APK, at `android/app/build/outputs/apk/debug/app-debug.apk`
 - `mise run android:install`: build and install on the connected device or emulator (`adb`)
+- `mise run android:release`: the release APK, in `android/app/build/outputs/apk/release`, signed with the key in `ANDROID_KEYSTORE_FILE` (its path), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, or unsigned without them
 
 ## Install
 
-Open the APK on the phone, or `adb install -r app-debug.apk`. Sign in, tap Health Connect and allow access, including past data and background access; the first sync starts by itself.
+Open a release's `vitals-<version>.apk` on the phone, or `adb install -r` it. A debug build is signed with another key, so one can't replace the other: uninstall it first. Sign in, tap Health Connect and allow access, including past data and background access; the first sync starts by itself.

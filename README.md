@@ -66,10 +66,14 @@ mise run dev     # Postgres, server, queue worker, scheduler, Vite
 mise run dev:sso # the mock OIDC provider the default OIDC settings point at
 mise run dev:google-health # a stand-in for Google Health with synthetic data, on 127.0.0.1:8121
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
-mise run android:check # the Android app's lint, unit tests and debug APK
+mise run android:check # the Android app's lint, unit tests and APKs
 mise run image   # the container image for this machine, as vitals:local
 ```
 
 Postgres runs from `compose.yaml` on `127.0.0.1:54320`.
 
 To link Google Health against the stand-in, set `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` to any pair for both, and point the server at it: `GOOGLE_HEALTH_AUTH_URL=http://127.0.0.1:8121/o/oauth2/v2/auth`, `GOOGLE_HEALTH_TOKEN_URL=http://127.0.0.1:8121/token`, `GOOGLE_HEALTH_REVOKE_URL=http://127.0.0.1:8121/revoke`, `GOOGLE_HEALTH_API_URL=http://127.0.0.1:8121`. Its consent screen approves at once.
+
+## Releasing
+
+release-please keeps a release pull request open; merging it publishes the image, the server's tarballs and the signed APK.

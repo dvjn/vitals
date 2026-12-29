@@ -1,0 +1,45 @@
+name: upkeep
+
+# Renovate and release-please, run as the dvjn-upkeep app by dvjn/upkeep.
+on:
+    schedule:
+        # Fridays at 18:00 IST
+        - cron: '30 12 * * 5'
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    # Without the app's key there's nothing to run as, so the rest is skipped.
+    key:
+        name: key
+        runs-on: ubuntu-latest
+        outputs:
+            set: ${{ steps.key.outputs.set }}
+        steps:
+            - name: Look for the app's key
+              id: key
+              env:
+                  SET: ${{ secrets.UPKEEP_APP_PRIVATE_KEY != '' }}
+              run: |
+                  echo "set=$SET" >> "$GITHUB_OUTPUT"
+                  [ "$SET" = true ] || echo "::warning::Skipped: the UPKEEP_APP_PRIVATE_KEY secret isn't set"
+
+    renovate:
+        name: renovate
+        needs: key
+        if: needs.key.outputs.set == 'true' && github.event_name != 'push'
+        uses: dvjn/upkeep/.github/workflows/renovate.yml@92a4ec3feb32492089b5b71f91fffae6bd86f81c # v1.1.0
+        secrets:
+            UPKEEP_APP_PRIVATE_KEY: ${{ secrets.UPKEEP_APP_PRIVATE_KEY }}
+
+    release-please:
+        name: release-please
+        needs: key
+        if: needs.key.outputs.set == 'true' && github.event_name != 'schedule'
+        uses: dvjn/upkeep/.github/workflows/release-please.yml@92a4ec3feb32492089b5b71f91fffae6bd86f81c # v1.1.0
+        secrets:
+            UPKEEP_APP_PRIVATE_KEY: ${{ secrets.UPKEEP_APP_PRIVATE_KEY }}
