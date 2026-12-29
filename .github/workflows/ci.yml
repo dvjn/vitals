@@ -1,0 +1,147 @@
+name: 🔁 CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+    # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+    MISE_VERSION: 2026.12.21
+    # Each job installs only the tools it uses.
+    MISE_TASK_RUN_AUTO_INSTALL: false
+
+jobs:
+    changes:
+        name: 🔀 Find Changes
+        runs-on: ubuntu-latest
+        outputs:
+            server: ${{ steps.paths.outputs.server }}
+            android: ${{ steps.paths.outputs.android }}
+        steps:
+            - name: 📥 Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 2
+            # A pull request is checked out merged into its base, the first parent.
+            # A push to main runs everything.
+            - name: 🔀 Compare Paths
+              id: paths
+              run: |
+                  server=true android=true
+                  if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+                    files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+                    echo "$files"
+                    grep -qvE '^android/|\.md$|^LICENSE$' <<<"$files" || server=false
+                    grep -qE '^android/|^mise\.toml$|^\.github/workflows/' <<<"$files" || android=false
+                  fi
+                  printf 'server=%s\nandroid=%s\n' "$server" "$android" | tee -a "$GITHUB_OUTPUT"
+
+    server:
+        name: 🔍 Check Server
+        needs: changes
+        if: needs.changes.outputs.server == 'true'
+        runs-on: ubuntu-latest
+        env:
+            # The Postgres of compose.yaml, which check:test starts as it does locally.
+            DATABASE_URL: postgres://vitals:vitals@127.0.0.1:54320/vitals?sslmode=disable
+        steps:
+            - name: 📥 Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: 🧰 Install Tools
+              uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+              with:
+                  version: ${{ env.MISE_VERSION }}
+                  install_args: go node
+                  cache_save: ${{ github.ref == 'refs/heads/main' }}
+            - name: 📦 Restore Go and npm Cache
+              id: cache
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/go/pkg/mod
+                      ~/.cache/go-build
+                      ~/.npm
+                  key: server-${{ runner.os }}-${{ hashFiles('server/go.sum', 'server/package-lock.json') }}
+                  restore-keys: server-${{ runner.os }}-
+            - name: 📦 Install npm Packages
+              working-directory: server
+              run: npm ci
+            - name: 🏗️ Build Frontend
+              working-directory: server
+              run: npm run build
+            - name: ✅ Run Checks
+              run: mise run check
+            - name: 📦 Save Go and npm Cache
+              if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/go/pkg/mod
+                      ~/.cache/go-build
+                      ~/.npm
+                  key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    android:
+        name: 🤖 Check Android App
+        needs: changes
+        if: needs.changes.outputs.android == 'true'
+        runs-on: ubuntu-latest
+        steps:
+            - name: 📥 Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: 🧰 Install Tools
+              uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+              with:
+                  version: ${{ env.MISE_VERSION }}
+                  install_args: java
+                  cache_save: ${{ github.ref == 'refs/heads/main' }}
+            # The runner's image has the Android SDK.
+            - name: 📦 Restore Gradle Cache
+              id: cache
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                  key: android-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/**', 'android/gradle.properties') }}
+                  restore-keys: android-${{ runner.os }}-
+            - name: ✅ Run Checks
+              run: mise run android:check
+            - name: ⬆️ Upload Debug APK
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: vitals-debug-apk
+                  path: android/app/build/outputs/apk/debug/app-debug.apk
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: 📦 Save Gradle Cache
+              if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                  key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    # The one check to require: a job skipped because nothing it covers changed counts as passed.
+    passed:
+        name: ✅ CI Passed
+        needs: [changes, server, android]
+        if: always()
+        runs-on: ubuntu-latest
+        steps:
+            - name: ✅ Sum Up Jobs
+              env:
+                  FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+                  RESULTS: ${{ toJSON(needs) }}
+              run: |
+                  echo "$RESULTS"
+                  [ "$FAILED" = false ]
