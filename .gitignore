@@ -1,2 +1,4 @@
 .local/
 mise.local.toml
+/dist/
+deploy/.env

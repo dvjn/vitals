@@ -96,6 +96,51 @@ description = "Lint and format-check the frontend"
 dir = "server"
 run = "npm run check"
 
+[tasks.dist]
+description = "Build the release binaries and assets: dist/<arch>/vitals and dist/public, for ARCHES (default amd64 arm64)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+arches="${ARCHES:-amd64 arm64}"
+rm -rf dist
+mkdir -p dist
+cd server
+[ -d node_modules ] || npm ci
+npm run build
+cp -r public ../dist/public
+rm -f ../dist/public/hot
+for arch in $arches; do
+  # Static, so the image needs no libc; timetzdata carries the time zone database.
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+    go build -trimpath -tags timetzdata -ldflags "-s -w" -o "../dist/$arch/vitals" .
+done
+'''
+
+[tasks.package]
+description = "Make the server's release tarballs and checksums from dist/"
+depends = ["dist"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+version="${VERSION:-dev}"
+for binary in dist/*/vitals; do
+  arch="$(basename "$(dirname "$binary")")"
+  name="vitals-${version#v}-linux-${arch}"
+  mkdir -p "dist/$name"
+  cp "$binary" README.md LICENSE deploy/.env.example "dist/$name/"
+  cp -r dist/public "dist/$name/public"
+  tar -czf "dist/$name.tar.gz" -C dist "$name"
+  rm -rf "dist/$name"
+  (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+done
+'''
+
+[tasks.image]
+description = "Build the container image for this machine from dist/, as vitals:local"
+depends = ["dist"]
+env = { ARCHES = "{{ arch() | replace(from='x64', to='amd64') }}" }
+run = "docker build -f Containerfile -t vitals:local ."
+
 # The Android app (android/). Needs ANDROID_HOME, or sdk.dir in android/local.properties.
 [tasks."android:check"]
 description = "Lint, unit-test and build the Android app"
