@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -507,8 +508,15 @@ func TestWhatTheProviderAnswersNeverReachesThePerson(t *testing.T) {
 
 		page := browser.Get("/account/connections").AssertOK()
 		page.AssertProp("connections.0.last_error", want)
-		for _, raw := range []string{"400", "/v4/", "Refused", "active-energy-burned", "heart_rate"} {
+		for _, raw := range []string{"/v4/", "Refused", "active-energy-burned", "heart_rate"} {
 			page.AssertDontSee(raw)
+		}
+		// The status is looked for in the connection alone, without its sync
+		// time: the time's fraction and the person's ID can hold a 400 too.
+		conn := page.Prop[map[string]any]("connections.0")
+		delete(conn, "last_sync_at")
+		if shown := fmt.Sprint(conn); strings.Contains(shown, "400") {
+			t.Errorf("connection = %s, want no 400", shown)
 		}
 	}
 }
