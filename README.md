@@ -49,57 +49,14 @@ It shows stored values and plain aggregates of them, such as sums and averages. 
 
 ## Deploying
 
-vitals ships as a container image, `ghcr.io/dvjn/vitals`, for `linux/amd64` and `linux/arm64`, and as release tarballs of the binary and its assets. It needs PostgreSQL 18, and a TLS proxy in front: its cookies are sent over https only.
+The image is `ghcr.io/dvjn/vitals`, for amd64 and arm64. It needs PostgreSQL 18 and a TLS proxy in front.
 
-`deploy/compose.yaml` runs it with its Postgres on one host. In a folder with that file and `deploy/.env.example` copied to `.env`, fill in:
+1. Put `deploy/compose.yaml` in a folder, with `deploy/.env.example` beside it as `.env`.
+2. Fill in `APP_URL`, `APP_KEY`, `TRUSTED_PROXIES` and `POSTGRES_PASSWORD`; the comments there say how. Keep a copy of `APP_KEY`: saved sign-ins can't be read without it.
+3. Start it with `docker compose up -d --wait`, and point the proxy at `127.0.0.1:8000`.
+4. Open it at once: the first visitor makes the admin account.
 
-- `APP_URL`: the public https address. Requests for other hosts are refused.
-- `APP_KEY`: made with `echo "base64:$(openssl rand -base64 32)"`. It encrypts sessions, connected accounts' tokens and the OIDC client secret saved under Admin, which can't be read without it.
-- `POSTGRES_PASSWORD`: for the database beside it. Elsewhere, `DATABASE_URL` names the database.
-- `TRUSTED_PROXIES`: the proxy's addresses as the container sees them, or `*` when only the proxy can reach the port. Without it, links and sign-in redirects come out as http.
-
-```sh
-docker compose up -d --wait
-```
-
-The app listens on `127.0.0.1:8000` for the proxy. Open it at once: the first visitor makes the first account, an admin. A proxy with a limit on request size or time needs room for imports, which can run to gigabytes.
-
-The image's command, `start`, runs the migrations, then three roles, and exits when one stops, for the restart policy to bring them back. Each also runs alone, one per container, sharing the settings and the `storage` volume, with `migrate --force` before them:
-
-- `serve`: the web server, on port 8000. `GET /up` answers `200` once it's up, and `vitals health` asks it from inside the container.
-- `queue:work --concurrency=4`: imports, syncs and measures.
-- `schedule:work`: the periodic syncs and cleaning up.
-
-They stop on one `SIGTERM`. Jobs in progress hand back their work to go on later, which takes up to a minute, so give them that long (`stop_grace_period`; under systemd also `KillMode=mixed`).
-
-### Backing up
-
-Three things hold everything: the database, the `storage` volume, whose `app/private/raw-files` are the original activity files (`imports` there are uploads still being read, and `derived` can be made again), and `APP_KEY`. Take the database first, so every file it names is in the copy of the volume:
-
-```sh
-docker compose exec -T db pg_dump -U vitals -Fc vitals > vitals.dump
-docker compose cp -a vitals:/app/storage - > storage.tar
-cp .env vitals.env
-```
-
-To restore them into a new folder with `compose.yaml` and that `.env`:
-
-```sh
-docker compose up -d --wait db
-docker compose exec -T db pg_restore -U vitals -d vitals --clean --if-exists --no-owner < vitals.dump
-docker compose create vitals
-docker compose cp -a - vitals:/app < storage.tar
-docker compose up -d --wait
-```
-
-### Updating
-
-Back up, since migrations only go forward, then set `VITALS_VERSION` in `.env` to the release, or leave it blank for the latest:
-
-```sh
-docker compose pull
-docker compose up -d --wait
-```
+To update, set `VITALS_VERSION` in `.env`, or leave it blank for the latest, then run `docker compose pull` and `docker compose up -d --wait`. Migrations only go forward.
 
 ## Development
 
