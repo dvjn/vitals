@@ -139,7 +139,7 @@ done
 description = "Build the container image for this machine from dist/, as vitals:local"
 depends = ["dist"]
 env = { ARCHES = "{{ arch() | replace(from='x64', to='amd64') }}" }
-run = "docker build -f Containerfile -t vitals:local ."
+run = "podman build -f Containerfile -t vitals:local ."
 
 # The Android app (android/). Needs ANDROID_HOME, or sdk.dir in android/local.properties.
 [tasks."android:check"]

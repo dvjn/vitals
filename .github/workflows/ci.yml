@@ -212,7 +212,7 @@ jobs:
                   oci: true
             - name: 🩺 Start with Compose
               run: |
-                  docker build --platform "linux/${{ matrix.arch }}" -f Containerfile -t ghcr.io/dvjn/vitals:ci .
+                  buildah push vitals:ci docker-daemon:ghcr.io/dvjn/vitals:ci
                   sed -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
                     -e 's|^TRUSTED_PROXIES=.*|TRUSTED_PROXIES=*|' \
                     -e 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=vitals|' \
