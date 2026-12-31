@@ -3,6 +3,7 @@ package dev.dvjn.vitals.auth
 import dev.dvjn.vitals.api.json
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -43,7 +44,9 @@ data class TokenResponse(
 class OAuthException(val error: String, message: String) : IOException(message)
 
 /** The OAuth requests the app makes of a vitals server: a public client with PKCE. */
-class OAuthClient(private val http: OkHttpClient) {
+class OAuthClient(http: OkHttpClient) {
+    // Bounds a whole request, as one for tokens can't be cancelled and holds up the others.
+    private val http = http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 
     suspend fun discover(serverUrl: String): ServerMetadata {
         val url = "$serverUrl/.well-known/oauth-authorization-server"

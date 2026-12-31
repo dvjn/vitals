@@ -3,6 +3,8 @@ package oauth
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -125,10 +127,15 @@ func Exchange(ctx context.Context, client *models.OAuthClient, code, redirectURI
 }
 
 // Refresh trades a refresh token for new tokens of the same or fewer scopes.
-// Each refresh token works once: using one again revokes every token issued
-// since the code it descends from.
+//
+// Each refresh token is traded once. One that was traded before is taken
+// again while no token issued since has been used, which is how it looks when
+// the answer never reached the client; the unused access token stops working.
+// Once a later token has been used, two parties hold the family, and every
+// token issued since the code it descends from is revoked.
 func Refresh(ctx context.Context, client *models.OAuthClient, refreshToken, scope string) (*Tokens, error) {
 	var reused string
+	var grantID int64
 	tokens, err := db.TransactionValue(ctx, func(ctx context.Context) (*Tokens, error) {
 		held, err := db.SelectOne[struct {
 			ID           int64
@@ -136,9 +143,8 @@ func Refresh(ctx context.Context, client *models.OAuthClient, refreshToken, scop
 			Family       string
 			Scopes       string
 			ExpiresAt    time.Time
-			UsedAt       *time.Time
 		}](ctx, `
-			select t.id, t.oauth_grant_id, t.family, t.scopes, t.expires_at, t.used_at
+			select t.id, t.oauth_grant_id, t.family, t.scopes, t.expires_at
 			from oauth_tokens t join oauth_grants g on g.id = t.oauth_grant_id
 			where t.token_hash = ? and t.kind = 'refresh' and g.oauth_client_id = ?
 			for update of t`,
@@ -148,8 +154,20 @@ func Refresh(ctx context.Context, client *models.OAuthClient, refreshToken, scop
 			return nil, invalidGrant("The refresh token is unknown or revoked.")
 		case err != nil:
 			return nil, err
-		case held.UsedAt != nil:
-			reused = held.Family
+		}
+		// IDs only rise within a family. Locked in their order, as Verify
+		// does, so a first use and a retry can't both go through.
+		later, err := db.Select[struct{ Used bool }](ctx, `
+			select (used_at is not null or received_at is not null) as used
+			from oauth_tokens where family = ? and id > ?
+			order by id for update`,
+			held.Family, held.ID)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case slices.ContainsFunc(later, func(t struct{ Used bool }) bool { return t.Used }):
+			reused, grantID = held.Family, held.OAuthGrantID
 			return nil, invalidGrant("The refresh token was used before; its tokens are revoked.")
 		case !held.ExpiresAt.After(date.Now(ctx)):
 			return nil, invalidGrant("The refresh token expired.")
@@ -169,6 +187,11 @@ func Refresh(ctx context.Context, client *models.OAuthClient, refreshToken, scop
 		if _, err := db.Exec(ctx, `update oauth_tokens set used_at = ? where id = ?`, date.Now(ctx), held.ID); err != nil {
 			return nil, err
 		}
+		if len(later) > 0 {
+			if _, err := db.Exec(ctx, `delete from oauth_tokens where family = ? and kind = 'access' and id > ?`, held.Family, held.ID); err != nil {
+				return nil, err
+			}
+		}
 		return issue(ctx, held.OAuthGrantID, held.Family, scopes)
 	})
 	if reused != "" {
@@ -176,11 +199,14 @@ func Refresh(ctx context.Context, client *models.OAuthClient, refreshToken, scop
 		if _, err := db.Exec(ctx, `delete from oauth_tokens where family = ?`, reused); err != nil {
 			return nil, err
 		}
+		slog.WarnContext(ctx, "OAuth tokens revoked, as a refresh token was used again",
+			"client", client.Name, "client_id", client.ClientID, "grant", grantID)
 	}
 	return tokens, err
 }
 
-// issue makes an access token and a refresh token under the grant.
+// issue makes an access token and a refresh token under the grant, in that
+// order, which receive relies on.
 func issue(ctx context.Context, grantID int64, family string, scopes []string) (*Tokens, error) {
 	now := date.Now(ctx)
 	tokens := &Tokens{
@@ -225,10 +251,13 @@ type Access struct {
 // ErrInvalidToken is an access token that's unknown, revoked or expired.
 var ErrInvalidToken = errors.New("oauth: invalid access token")
 
-// Verify reads an access token. It notes when the grant was last used, at
-// most once a minute.
+// Verify reads an access token. It notes the token's first use, and when the
+// grant was last used, at most once a minute.
 func Verify(ctx context.Context, token string) (*Access, error) {
 	held, err := db.SelectOne[struct {
+		ID            int64
+		Family        string
+		ReceivedAt    *time.Time
 		OAuthGrantID  int64 `db:"oauth_grant_id"`
 		OAuthClientID int64 `db:"oauth_client_id"`
 		UserID        int64
@@ -236,7 +265,7 @@ func Verify(ctx context.Context, token string) (*Access, error) {
 		ExpiresAt     time.Time
 		LastUsedAt    *time.Time
 	}](ctx, `
-		select t.oauth_grant_id, g.oauth_client_id, g.user_id, t.scopes, t.expires_at, g.last_used_at
+		select t.id, t.family, t.received_at, t.oauth_grant_id, g.oauth_client_id, g.user_id, t.scopes, t.expires_at, g.last_used_at
 		from oauth_tokens t join oauth_grants g on g.id = t.oauth_grant_id
 		where t.token_hash = ? and t.kind = 'access'`, hashOf(token))
 	if db.IsNotFound(err) {
@@ -249,12 +278,37 @@ func Verify(ctx context.Context, token string) (*Access, error) {
 	if !held.ExpiresAt.After(now) {
 		return nil, ErrInvalidToken
 	}
+	if held.ReceivedAt == nil {
+		if err := receive(ctx, held.ID, held.Family); err != nil {
+			return nil, err
+		}
+	}
 	if held.LastUsedAt == nil || now.Sub(*held.LastUsedAt) > time.Minute {
 		if _, err := db.Exec(ctx, `update oauth_grants set last_used_at = ? where id = ?`, now, held.OAuthGrantID); err != nil {
 			return nil, err
 		}
 	}
 	return &Access{UserID: held.UserID, ClientID: held.OAuthClientID, Scopes: strings.Fields(held.Scopes)}, nil
+}
+
+// receive notes that the client holds the access token and the refresh token
+// issued with it. A token replaced in the meantime is invalid.
+func receive(ctx context.Context, accessID int64, family string) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		now := date.Now(ctx)
+		_, err := db.SelectOne[int64](ctx, `update oauth_tokens set received_at = ? where id = ? returning id`, now, accessID)
+		if db.IsNotFound(err) {
+			return ErrInvalidToken
+		}
+		if err != nil {
+			return err
+		}
+		_, err = db.Exec(ctx, `
+			update oauth_tokens set received_at = ? where id = (
+				select min(id) from oauth_tokens where family = ? and kind = 'refresh' and id > ?
+			)`, now, family, accessID)
+		return err
+	})
 }
 
 // PruneExpired deletes codes and tokens that can no longer be used.
