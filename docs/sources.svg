@@ -70,7 +70,8 @@
 <g fill="#f5f6f7" transform="translate(772.0 244) scale(0.0155 -0.0155)"><use href="#b-T" x="0"/><use href="#b-r" x="520"/><use href="#b-e" x="883"/><use href="#b-n" x="1419"/><use href="#b-d" x="1955"/><use href="#b-s" x="2508"/></g>
 <g fill="#f5f6f7" transform="translate(772.0 271) scale(0.0155 -0.0155)"><use href="#b-C" x="0"/><use href="#b-o" x="606"/><use href="#b-m" x="1161"/><use href="#b-p" x="1987"/><use href="#b-a" x="2545"/><use href="#b-r" x="3062"/><use href="#b-i" x="3433"/><use href="#b-s" x="3688"/><use href="#b-o" x="4175"/><use href="#b-n" x="4730"/><use href="#b-s" x="5272"/></g>
 <g fill="#f5f6f7" transform="translate(772.0 298) scale(0.0155 -0.0155)"><use href="#b-O" x="0"/><use href="#b-r" x="622"/><use href="#b-i" x="993"/><use href="#b-g" x="1248"/><use href="#b-i" x="1791"/><use href="#b-n" x="2046"/><use href="#b-a" x="2588"/><use href="#b-l" x="3105"/><use href="#b-r" x="3540"/><use href="#b-e" x="3903"/><use href="#b-c" x="4439"/><use href="#b-o" x="4961"/><use href="#b-r" x="5516"/><use href="#b-d" x="5879"/><use href="#b-s" x="6432"/></g>
-<path d="M662 157H746M662 275H716.0M716.0 157V407M715.0 407H746" fill="none" stroke="#d4ff3a" stroke-width="2"/>
+<path d="M662 157H746M662 275H746M662 407H746" fill="none" stroke="#d4ff3a" stroke-width="2"/>
 <path d="M743 151L752 157L743 163Z" fill="#d4ff3a"/>
+<path d="M743 269L752 275L743 281Z" fill="#d4ff3a"/>
 <path d="M743 401L752 407L743 413Z" fill="#d4ff3a"/>
 </svg>
