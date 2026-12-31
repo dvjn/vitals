@@ -15,8 +15,7 @@ USER 65532:65532
 WORKDIR /app
 EXPOSE 8000
 
-# Settings that hold only in the container; the app's own defaults are in
-# server/bootstrap/env.go.
+# Settings that hold only in the container.
 ENV SERVER_HOST=0.0.0.0 \
     SERVER_PORT=8000 \
     SESSION_SECURE_COOKIE=true
