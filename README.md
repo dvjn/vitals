@@ -2,10 +2,7 @@
 
 A personal health warehouse. It collects activity, heart rate, sleep and other health data from the services and devices that hold it, keeps every record as its source sent it, and reads them all into one set of measures.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/sources-dark.svg">
-  <img src="docs/sources-light.svg" alt="Synced sources are Google Health and Health Connect, with Garmin in future. Imported ones are Strava, Google Takeout and activity files, with Apple Health and Samsung Health in future. Their raw records are read into measures. Home shows the measures; AI assistants read both over MCP.">
-</picture>
+![Synced sources are Google Health and Health Connect, with Garmin in future. Imported ones are Strava, Google Takeout and activity files, with Apple Health and Samsung Health in future. Their raw records are read into measures. Home shows the measures; AI assistants read both over MCP.](docs/sources.svg)
 
 ## What it does
 
