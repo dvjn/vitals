@@ -4,8 +4,11 @@ import android.content.SharedPreferences
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -76,6 +79,24 @@ class AuthTest {
         val auth = auth()
         val got = (1..5).map { async { auth.accessToken() } }.awaitAll()
         assertEquals(List(5) { "at2" }, got)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a refresh whose caller is cancelled still keeps the new tokens`() = runTest {
+        store.save(session(now.minusSeconds(1)))
+        server.enqueue(tokens("at2", "rt2").newBuilder().headersDelay(300, TimeUnit.MILLISECONDS).build())
+        val auth = auth()
+        val caller = async(Dispatchers.Default) { auth.accessToken() }
+        server.takeRequest()
+        val waiting = async(Dispatchers.Default) { auth.accessToken(stale = "at2") }
+        caller.cancel()
+        waiting.cancelAndJoin()
+        caller.join()
+
+        assertTrue(caller.isCancelled)
+        assertEquals("rt2", store.load()!!.refreshToken)
+        assertEquals("at2", auth.accessToken())
         assertEquals(1, server.requestCount)
     }
 

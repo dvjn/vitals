@@ -53,7 +53,10 @@ class FileSessionStore(private val file: File, private val sealer: Sealer) : Ses
     override fun save(session: Session) {
         val sealed = sealer.seal(json.encodeToString(Session.serializer(), session).encodeToByteArray())
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(Base64.getEncoder().encodeToString(sealed))
+        tmp.outputStream().use {
+            it.write(Base64.getEncoder().encode(sealed))
+            it.fd.sync() // Or a power cut after the rename can leave an empty file.
+        }
         tmp.renameTo(file)
     }
 

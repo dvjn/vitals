@@ -4,11 +4,13 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.edit
 import java.time.Instant
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface AuthState {
     data class SignedOut(val message: String? = null) : AuthState
@@ -20,8 +22,10 @@ class SignedOutException : Exception("Signed out. Sign in again.")
 
 /**
  * Signing in to a server and keeping its tokens fresh. One refresh runs at a
- * time, since the server turns a refresh token over on each use and treats a
- * second use as theft.
+ * time, since the server turns a refresh token over on each use and takes a
+ * replaced one for stolen once its successor has been used. A request for
+ * tokens, once begun, finishes and its tokens are saved even when the caller
+ * is cancelled.
  */
 class Auth(
     private val oauth: OAuthClient,
@@ -74,30 +78,32 @@ class Auth(
         val server = pending.getString("server", null)!!
         val tokenEndpoint = pending.getString("token_endpoint", null)!!
         val clientId = pending.getString("client_id", null)!!
-        val tokens = try {
-            oauth.exchangeCode(tokenEndpoint, clientId, code, pending.getString("verifier", null)!!)
-        } catch (e: OAuthException) {
-            if (e.error == "invalid_client") pending.edit { remove(clientKey(server)) }
-            throw e
+        withTokenRequest {
+            val tokens = try {
+                oauth.exchangeCode(tokenEndpoint, clientId, code, pending.getString("verifier", null)!!)
+            } catch (e: OAuthException) {
+                if (e.error == "invalid_client") pending.edit { remove(clientKey(server)) }
+                throw e
+            }
+            val s = Session(
+                serverUrl = server,
+                tokenEndpoint = tokenEndpoint,
+                revocationEndpoint = pending.getString("revocation_endpoint", null),
+                clientId = clientId,
+                accessToken = tokens.accessToken,
+                refreshToken = tokens.refreshToken ?: throw OAuthException("invalid_response", "The server sent no refresh token."),
+                expiresAtEpochSecond = tokens.expiresAt(now()).epochSecond,
+            )
+            clearPending()
+            set(s)
         }
-        val s = Session(
-            serverUrl = server,
-            tokenEndpoint = tokenEndpoint,
-            revocationEndpoint = pending.getString("revocation_endpoint", null),
-            clientId = clientId,
-            accessToken = tokens.accessToken,
-            refreshToken = tokens.refreshToken ?: throw OAuthException("invalid_response", "The server sent no refresh token."),
-            expiresAtEpochSecond = tokens.expiresAt(now()).epochSecond,
-        )
-        clearPending()
-        mutex.withLock { set(s) }
     }
 
     /** A current access token, refreshed when it's within a minute of expiring or [stale] was sent and refused. */
-    suspend fun accessToken(stale: String? = null): String = mutex.withLock {
+    suspend fun accessToken(stale: String? = null): String = withTokenRequest {
         val s = session ?: throw SignedOutException()
         val fresh = s.accessToken != stale && Instant.ofEpochSecond(s.expiresAtEpochSecond).isAfter(now().plusSeconds(60))
-        if (fresh) return s.accessToken
+        if (fresh) return@withTokenRequest s.accessToken
         val tokens = try {
             oauth.refresh(s.tokenEndpoint, s.clientId, s.refreshToken)
         } catch (e: OAuthException) {
@@ -122,6 +128,10 @@ class Auth(
         s.revocationEndpoint?.let { runCatching { oauth.revoke(it, s.clientId, s.refreshToken) } }
         set(null)
     }
+
+    /** Waits its turn, which can be cancelled, then runs [block], which can't. */
+    private suspend fun <T> withTokenRequest(block: suspend () -> T): T =
+        mutex.withLock { withContext(NonCancellable) { block() } }
 
     private fun set(s: Session?, message: String? = null) {
         session = s
