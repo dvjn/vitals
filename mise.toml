@@ -143,9 +143,9 @@ run = "podman build -f Containerfile -t vitals:local ."
 
 # The Android app (android/). Needs ANDROID_HOME, or sdk.dir in android/local.properties.
 [tasks."android:check"]
-description = "Lint, unit-test and build the Android app"
+description = "Lint, unit-test and build the Android app, its release build too"
 dir = "android"
-run = "./gradlew --console=plain lintDebug testDebugUnitTest assembleDebug"
+run = "./gradlew --console=plain lintDebug testDebugUnitTest assembleDebug assembleRelease"
 
 [tasks."android:build"]
 description = "Build the Android app's debug APK"
@@ -156,3 +156,8 @@ run = "./gradlew --console=plain assembleDebug"
 description = "Build the debug APK and install it on the connected device or emulator"
 dir = "android"
 run = "./gradlew --console=plain installDebug"
+
+[tasks."android:release"]
+description = "Build the release APK, signed with the key in ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD"
+dir = "android"
+run = "./gradlew --console=plain assembleRelease"
