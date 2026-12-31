@@ -2,45 +2,10 @@
 
 A personal health warehouse. It collects activity, heart rate, sleep and other health data from the services and devices that hold it, keeps every record as its source sent it, and reads them all into one set of measures.
 
-```mermaid
-flowchart LR
-    subgraph live[Synced]
-        gh[Google Health]
-        hc[Health Connect]
-    end
-    subgraph files[Imported]
-        st[Strava archive]
-        to[Google Takeout]
-        fit[FIT, GPX and TCX files]
-    end
-    subgraph future[Future]
-        ga[Garmin]
-        ah[Apple Health]
-        sh[Samsung Health]
-    end
-
-    subgraph vitals[vitals]
-        direction TB
-        raw[(Raw records<br/>every revision)] --> measures[(Measures<br/>one name and unit)]
-    end
-
-    subgraph out[Reading it]
-        direction TB
-        home[Home]
-        mcp[AI assistants<br/>over MCP]
-    end
-
-    gh -->|API| raw
-    hc -->|Android app| raw
-    files -->|upload| raw
-    future -.-> raw
-    measures --> home
-    measures --> mcp
-    raw --> mcp
-
-    classDef planned stroke-dasharray: 5 5
-    class ga,ah,sh,future planned
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/sources-dark.svg">
+  <img src="docs/sources-light.svg" alt="Google Health and Health Connect are synced; Strava, Google Takeout and activity files are imported; Garmin, Apple Health and Samsung Health are future sources. Their raw records are read into measures. Home shows the measures; AI assistants read both over MCP.">
+</picture>
 
 ## What it does
 
