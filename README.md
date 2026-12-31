@@ -5,6 +5,7 @@ A personal health warehouse: one store for activity, heart rate, sleep and other
 ## Layout
 
 - `server/`: the warehouse, a Laravel Go app on PostgreSQL with an Inertia and React frontend.
+- `deploy/`: a Compose file and settings to run the server with.
 - `android/`: the Android app, which sends the phone's Health Connect records to the server and links its connections. Building and installing it: `android/README.md`.
 
 ## Imports
@@ -46,6 +47,17 @@ Home is a glance at the latest of what the warehouse holds from any source, in t
 
 It shows stored values and plain aggregates of them, such as sums and averages. It shows no scores and passes no judgement on a value.
 
+## Deploying
+
+The image is `ghcr.io/dvjn/vitals`, for amd64 and arm64. It needs PostgreSQL 18 and a TLS proxy in front.
+
+1. Put `deploy/compose.yaml` in a folder, with `deploy/.env.example` beside it as `.env`.
+2. Fill in `APP_URL`, `APP_KEY`, `TRUSTED_PROXIES` and `POSTGRES_PASSWORD`; the comments there say how. Keep a copy of `APP_KEY`: saved sign-ins can't be read without it.
+3. Start it with `docker compose up -d --wait`, and point the proxy at `127.0.0.1:8000`.
+4. Open it at once: the first visitor makes the admin account.
+
+To update, set `VITALS_VERSION` in `.env`, or leave it blank for the latest, then run `docker compose pull` and `docker compose up -d --wait`. Migrations only go forward.
+
 ## Development
 
 ```sh
@@ -55,6 +67,7 @@ mise run dev:sso # the mock OIDC provider the default OIDC settings point at
 mise run dev:google-health # a stand-in for Google Health with synthetic data, on 127.0.0.1:8121
 mise run check   # gofmt, go vet, Go tests, TypeScript, lint
 mise run android:check # the Android app's lint, unit tests and debug APK
+mise run image   # the container image for this machine, as vitals:local
 ```
 
 Postgres runs from `compose.yaml` on `127.0.0.1:54320`.

@@ -1,0 +1,5 @@
+# The image is built from dist/ alone (mise run dist).
+*
+!dist/amd64/vitals
+!dist/arm64/vitals
+!dist/public

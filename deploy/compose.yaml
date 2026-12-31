@@ -1,0 +1,49 @@
+# vitals and its Postgres on one host. Expects a .env beside it, made from
+# .env.example, and a TLS proxy in front of port 8000.
+name: vitals
+
+services:
+  vitals:
+    image: ghcr.io/dvjn/vitals:${VITALS_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://vitals:${POSTGRES_PASSWORD:?set it in .env}@db:5432/vitals?sslmode=disable
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "vitals", "health"]
+      interval: 30s
+      timeout: 10s
+      # Migrations run before the server answers.
+      start_period: 5m
+      start_interval: 2s
+    # Imports and syncs in progress hand back their work first, which takes up to a minute.
+    stop_grace_period: 90s
+
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vitals
+      POSTGRES_USER: vitals
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while the database is first set up, only its socket answers.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vitals", "-d", "vitals"]
+      interval: 10s
+      retries: 10
+      start_period: 1m
+      start_interval: 1s
+    stop_grace_period: 60s
+
+volumes:
+  storage:
+  db:
