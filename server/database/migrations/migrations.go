@@ -21,4 +21,5 @@ var All = []db.Migration{
 	{Name: "2026_12_29_000000_read_google_health_gaps_again", Run: readGoogleHealthGapsAgain},
 	{Name: "2026_12_30_000000_create_measures_tables", Run: createMeasuresTables},
 	{Name: "2026_12_30_000001_vacuum_raw_records_sooner", Run: vacuumRawRecordsSooner},
+	{Name: "2026_12_31_000000_add_received_at_to_oauth_tokens_table", Run: addReceivedAtToOAuthTokensTable},
 }

@@ -1,8 +1,11 @@
 package feature_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,11 +14,16 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"app/bootstrap"
 	"app/database/factories"
+	"app/database/migrations"
+	"app/oauth"
 	"app/tests"
 )
 
@@ -188,19 +196,204 @@ func mcpPing(client *laraveltest.Client, token string) *webtest.Response {
 	return client.Do(req)
 }
 
-func TestARefreshTokenUsedTwiceRevokesItsTokens(t *testing.T) {
+func refresh(client *laraveltest.Client, clientID string, token any) *webtest.Response {
+	return client.NewBrowser().Post("/oauth/token", url.Values{
+		"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {token.(string)},
+	})
+}
+
+func refreshed(client *laraveltest.Client, clientID string, token any) map[string]any {
+	return refresh(client, clientID, token).AssertOK().JSON[map[string]any]()
+}
+
+func TestAReplacedRefreshTokenRevokesTheFamilyOnceItsSuccessorWasUsed(t *testing.T) {
+	uses := map[string]func(t *testing.T, client *laraveltest.Client, clientID string, successor map[string]any) (latest map[string]any){
+		"access token": func(t *testing.T, client *laraveltest.Client, _ string, successor map[string]any) map[string]any {
+			mcpPing(client.NewBrowser(), successor["access_token"].(string)).AssertOK()
+			return successor
+		},
+		"access token, since pruned": func(t *testing.T, client *laraveltest.Client, _ string, successor map[string]any) map[string]any {
+			mcpPing(client.NewBrowser(), successor["access_token"].(string)).AssertOK()
+			client.Travel(2 * time.Hour)
+			if err := oauth.PruneExpired(client.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return successor
+		},
+		"refresh token": func(t *testing.T, client *laraveltest.Client, clientID string, successor map[string]any) map[string]any {
+			return refreshed(client, clientID, successor["refresh_token"])
+		},
+	}
+	for name, use := range uses {
+		t.Run(name, func(t *testing.T) {
+			client := tests.New(t)
+			user := client.Create(factories.User)
+			clientID := registerApp(t, client, "Example Assistant", appRedirect)
+			first := authorized(t, client.ActingAs(&user), clientID, "health:read")
+			latest := use(t, client, clientID, refreshed(client, clientID, first["refresh_token"]))
+
+			var logged bytes.Buffer
+			logger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			defer slog.SetDefault(logger)
+			refresh(client, clientID, first["refresh_token"]).AssertBadRequest()
+
+			client.AssertDatabaseCount("oauth_tokens", 0)
+			refresh(client, clientID, latest["refresh_token"]).AssertBadRequest()
+			if line := logged.String(); strings.Count(line, "level=WARN") != 1 || !strings.Contains(line, clientID) ||
+				!strings.Contains(line, "Example Assistant") || strings.Contains(line, "vrt_") {
+				t.Errorf("logged %q; want one warning that names the client and no token", line)
+			}
+		})
+	}
+}
+
+func TestARefreshWhoseAnswerWasLostCanBeRetried(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	clientID := registerApp(t, client, "Example Assistant", appRedirect)
+	first := authorized(t, client.ActingAs(&user), clientID, "health:read")
+
+	lost := refreshed(client, clientID, first["refresh_token"])
+	client.Travel(6 * time.Hour)
+	if err := oauth.PruneExpired(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lostAgain := refreshed(client, clientID, first["refresh_token"])
+	kept := refreshed(client, clientID, first["refresh_token"])
+
+	// Only the last answer's access token works.
+	mcpPing(client.NewBrowser(), lostAgain["access_token"].(string)).AssertUnauthorized()
+	mcpPing(client.NewBrowser(), kept["access_token"].(string)).AssertOK()
+	next := refreshed(client, clientID, kept["refresh_token"])
+	mcpPing(client.NewBrowser(), next["access_token"].(string)).AssertOK()
+
+	// An answer that was replaced is as good as stolen now.
+	refresh(client, clientID, lost["refresh_token"]).AssertBadRequest()
+	mcpPing(client.NewBrowser(), next["access_token"].(string)).AssertUnauthorized()
+	client.AssertDatabaseCount("oauth_tokens", 0)
+}
+
+func TestARetriedRefreshCantAddScopes(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	clientID := registerApp(t, client, "Example Assistant", appRedirect)
+	first := authorized(t, client.ActingAs(&user), clientID, "health:read")
+	refreshed(client, clientID, first["refresh_token"])
+
+	client.Post("/oauth/token", url.Values{
+		"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {first["refresh_token"].(string)},
+		"scope": {"health:read health:write"},
+	}).AssertBadRequest()
+}
+
+func TestTokensFromBeforeReceiptsWereNotedKeepWorking(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
 	clientID := registerApp(t, client, "Example Assistant", appRedirect)
 	tokens := authorized(t, client.ActingAs(&user), clientID, "health:read")
+	if _, err := db.Exec(client.Context(), `update oauth_tokens set received_at = created_at`); err != nil {
+		t.Fatal(err)
+	}
 
-	again := tokenRequest(client, url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {tokens["refresh_token"].(string)}})
-	client.Post("/oauth/token", url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {tokens["refresh_token"].(string)},
-	}).AssertBadRequest()
-	client.Post("/oauth/token", url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {again["refresh_token"].(string)},
-	}).AssertBadRequest()
+	mcpPing(client.NewBrowser(), tokens["access_token"].(string)).AssertOK()
+	next := refreshed(client, clientID, tokens["refresh_token"])
+	mcpPing(client.NewBrowser(), next["access_token"].(string)).AssertOK()
+}
+
+// committed is a client whose requests commit, each on a connection of its
+// own, to a database that's dropped after the test.
+func committed(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	ctx := t.Context()
+	base := config.From(tests.New(t).Context()).Database.URL
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(u.Path, "/") + "_committed"
+	u.Path = "/" + name
+	server, err := db.Open(db.Config{URL: base}, postgres.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop := func() {
+		if _, err := server.Exec(context.Background(), "drop database if exists "+name+" with (force)"); err != nil {
+			t.Error(err)
+		}
+	}
+	drop()
+	if err := db.CreateDatabase(ctx, db.Config{URL: u.String()}, postgres.Driver); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		drop()
+		_ = server.Close()
+	})
+
+	client := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(map[string]string{
+		"APP_URL": "http://localhost:8000", "DATABASE_URL": u.String(), "DB_READ_HOSTS": "",
+	}))
+	if _, err := (db.Migrator{DB: db.From(client.Context()), Migrations: migrations.All}).Migrate(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// together runs the requests at once and returns their statuses.
+func together(requests ...func() *webtest.Response) []int {
+	answers := make([]chan int, len(requests))
+	for i, request := range requests {
+		answers[i] = make(chan int, 1)
+		go func() {
+			defer close(answers[i])
+			answers[i] <- request().Status
+		}()
+	}
+	statuses := make([]int, len(requests))
+	for i, answer := range answers {
+		statuses[i] = <-answer
+	}
+	return statuses
+}
+
+func TestRefreshesAtOnceLeaveOneAccessToken(t *testing.T) {
+	client := committed(t)
+	user := client.Create(factories.User)
+	clientID := registerApp(t, client, "Example Assistant", appRedirect)
+	first := authorized(t, client.ActingAs(&user), clientID, "health:read")
+
+	requests := make([]func() *webtest.Response, 6)
+	for i := range requests {
+		requests[i] = func() *webtest.Response { return refresh(client, clientID, first["refresh_token"]) }
+	}
+	for _, status := range together(requests...) {
+		if status != http.StatusOK {
+			t.Errorf("status = %d, want 200", status)
+		}
+	}
+	// The first pair's access token, and the last refresh's.
+	if n, err := db.Table("oauth_tokens").Where("kind", "=", "access").Count(client.Context()); err != nil || n != 2 {
+		t.Errorf("%d access tokens, %v; want 2", n, err)
+	}
+}
+
+func TestAFirstUseAndARetryAtOnceDontBothGoThrough(t *testing.T) {
+	client := committed(t)
+	user := client.Create(factories.User)
+	clientID := registerApp(t, client, "Example Assistant", appRedirect)
+	for range 20 {
+		first := authorized(t, client.ActingAs(&user), clientID, "health:read")
+		successor := refreshed(client, clientID, first["refresh_token"])
+		statuses := together(
+			func() *webtest.Response { return mcpPing(client.NewBrowser(), successor["access_token"].(string)) },
+			func() *webtest.Response { return refresh(client, clientID, first["refresh_token"]) },
+		)
+		used, retried := statuses[0], statuses[1]
+		if !(used == http.StatusOK && retried == http.StatusBadRequest) && !(used == http.StatusUnauthorized && retried == http.StatusOK) {
+			t.Fatalf("use = %d, retry = %d; want one of them refused", used, retried)
+		}
+	}
 }
 
 // authorized runs the flow as a signed-in person, allowing on the consent
