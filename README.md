@@ -4,7 +4,7 @@ A personal health warehouse. It collects activity, heart rate, sleep and other h
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/sources-dark.svg">
-  <img src="docs/sources-light.svg" alt="Google Health and Health Connect are synced; Strava, Google Takeout and activity files are imported; Garmin, Apple Health and Samsung Health are future sources. Their raw records are read into measures. Home shows the measures; AI assistants read both over MCP.">
+  <img src="docs/sources-light.svg" alt="Synced sources are Google Health and Health Connect, with Garmin in future. Imported ones are Strava, Google Takeout and activity files, with Apple Health and Samsung Health in future. Their raw records are read into measures. Home shows the measures; AI assistants read both over MCP.">
 </picture>
 
 ## What it does
