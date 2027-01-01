@@ -140,10 +140,16 @@ func take(ctx context.Context, imp *models.Import) (bool, error) {
 }
 
 // record updates the import, unless another run has taken it.
+//
+// Laravel runs a statement again when the connection drops before its answer,
+// but not in a transaction. An update that lets go of the import would find
+// it gone the second time, as if another run had it.
 func record(ctx context.Context, imp *models.Import, values db.Values) error {
 	values["updated_at"] = date.Now(ctx)
-	n, err := db.Table("imports").WhereEq("id", imp.ID).WhereEq("status", models.ImportRunning).WhereEq("reader", *imp.Reader).
-		Update(ctx, values)
+	n, err := db.TransactionValue(ctx, func(ctx context.Context) (int64, error) {
+		return db.Table("imports").WhereEq("id", imp.ID).WhereEq("status", models.ImportRunning).WhereEq("reader", *imp.Reader).
+			Update(ctx, values)
+	})
 	if err == nil && n == 0 {
 		return errTaken
 	}

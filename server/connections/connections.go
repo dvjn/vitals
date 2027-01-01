@@ -4,6 +4,7 @@ package connections
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -329,10 +330,15 @@ func Syncing(ctx context.Context, conn *models.Connection) bool {
 // again.
 func Sync(ctx context.Context, p Provider, connectionID int64) (more bool, err error) {
 	now := date.Now(ctx)
-	claimed, err := db.Exec(ctx, `
-		update connections set sync_started_at = ?
-		where id = ? and status <> ? and (sync_started_at is null or sync_started_at < ?)`,
-		now, connectionID, models.ConnectionRelink, now.Add(-staleClaim))
+	// Laravel runs a statement again when the connection drops before its
+	// answer, but not in a transaction. The second time, the claim would look
+	// like another run's.
+	claimed, err := db.TransactionValue(ctx, func(ctx context.Context) (sql.Result, error) {
+		return db.Exec(ctx, `
+			update connections set sync_started_at = ?
+			where id = ? and status <> ? and (sync_started_at is null or sync_started_at < ?)`,
+			now, connectionID, models.ConnectionRelink, now.Add(-staleClaim))
+	})
 	if err != nil {
 		return false, err
 	}
