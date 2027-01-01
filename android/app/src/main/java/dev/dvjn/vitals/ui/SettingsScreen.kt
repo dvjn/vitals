@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -84,9 +85,9 @@ fun SettingsScreen(container: AppContainer, serverUrl: String, onBack: () -> Uni
                     signingOut = true
                     // Outlives the page, so leaving it doesn't stop the sign-out halfway.
                     container.scope.launch { container.signOut() }
-                }) { Text("Sign out") }
+                }, shape = MaterialTheme.shapes.small) { Text("Sign out") }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirming = false }, shape = MaterialTheme.shapes.small) { Text("Cancel") } },
         )
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -37,7 +38,7 @@ fun HomeScreen(container: AppContainer, ui: UiState, onSettings: () -> Unit, onE
     Page(
         "Vitals",
         snackbar = snackbar,
-        actions = { IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") } },
+        actions = { IconButton(onClick = onSettings, shape = MaterialTheme.shapes.small) { Icon(Icons.Filled.Settings, contentDescription = "Settings") } },
     ) {
         val a = access.access ?: return@Page
         Status(container, a, onError)
@@ -81,8 +82,8 @@ private fun Status(container: AppContainer, access: Access, onError: () -> Unit)
             supportingContent = { Text(supporting) },
         ) { Text(headline) }
         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = container::syncNow, enabled = p == null && access.allowed.isNotEmpty()) { Text("Sync now") }
-            if (failed && state.lastErrorTrace != null) TextButton(onClick = onError) { Text("Details") }
+            Button(onClick = container::syncNow, enabled = p == null && access.allowed.isNotEmpty(), shape = MaterialTheme.shapes.small) { Text("Sync now") }
+            if (failed && state.lastErrorTrace != null) TextButton(onClick = onError, shape = MaterialTheme.shapes.small) { Text("Details") }
         }
     }
 }

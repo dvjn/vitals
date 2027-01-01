@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +64,7 @@ fun SignInScreen(container: AppContainer, ui: UiState, signedOutMessage: String?
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onGo = { start() }),
         )
-        Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn) {
+        Button(onClick = ::start, enabled = server.isNotBlank() && !starting && !signingIn, shape = MaterialTheme.shapes.small) {
             Text(
                 when {
                     signingIn -> "Signing in…"

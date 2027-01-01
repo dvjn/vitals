@@ -36,6 +36,7 @@ fun ErrorScreen(container: AppContainer, onBack: () -> Unit) {
                     .putExtra(Intent.EXTRA_TEXT, trace)
                 context.startActivity(Intent.createChooser(send, null))
             },
+            shape = MaterialTheme.shapes.small,
         ) { Text("Share") }
         SelectionContainer { Text(trace, style = MaterialTheme.typography.bodySmall) }
     }

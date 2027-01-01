@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,7 +73,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
             ListItem(
                 leadingContent = { Icon(Icons.Filled.Warning, contentDescription = null) },
                 supportingContent = { Text("Couldn't reach the server") },
-                trailingContent = { TextButton(onClick = { refresh++ }) { Text("Retry") } },
+                trailingContent = { TextButton(onClick = { refresh++ }, shape = MaterialTheme.shapes.small) { Text("Retry") } },
             ) { Text("Connections") }
         }
         return
@@ -97,7 +98,7 @@ fun Connections(container: AppContainer, ui: UiState, snackbar: SnackbarHostStat
                 if (!conn.connected || relink) {
                     FilledTonalButton(onClick = {
                         if (!openInTab(context, conn.linkUrl)) scope.launch { snackbar.showSnackbar("No browser is installed. Install one to connect.") }
-                    }) { Text("Connect") }
+                    }, shape = MaterialTheme.shapes.small) { Text("Connect") }
                 }
             },
         ) { Text(conn.name) }
