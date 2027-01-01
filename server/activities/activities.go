@@ -39,6 +39,8 @@ type Activity struct {
 
 	// format is its original file's, or empty without one.
 	format string
+	// from and to are its start and end when they aren't its file's own.
+	from, to time.Time
 }
 
 // Recent is the person's latest activities, newest first: one of each,
@@ -64,6 +66,9 @@ func Recent(ctx context.Context, userID int64, limit int) ([]Activity, error) {
 			StartTime: s.Start, DistanceMeters: s.DistanceMeters, TimerSeconds: s.MovingSeconds, ElapsedSeconds: &elapsed,
 			AscentMeters: s.AscentMeters, AvgHeartRate: s.AvgHeartRate, MaxHeartRate: s.MaxHeartRate, HasGPS: s.HasGPS,
 			format: s.FileFormat,
+		}
+		if s.FitTimes {
+			out[i].from, out[i].to = s.Start, s.End
 		}
 	}
 	return out, nil
@@ -140,18 +145,25 @@ func nameOfFile(name string) string {
 // so old ones are drawn again.
 const trackVersion = 1
 
-func trackPath(userID int64, sum string) string {
-	return fmt.Sprintf("derived/tracks/v%d/%d/%s/%s.json", trackVersion, userID, sum[:2], sum)
+// trackPath is where the activity's track is cached. One drawn for times other
+// than its file's own is named by them, since those may change.
+func trackPath(userID int64, a Activity) string {
+	name := a.ID
+	if !a.from.IsZero() {
+		name += fmt.Sprintf("-%d-%d", a.from.UnixMicro(), a.to.UnixMicro())
+	}
+	return fmt.Sprintf("derived/tracks/v%d/%d/%s/%s.json", trackVersion, userID, a.ID[:2], name)
 }
 
-// Track is the activity's track. It's drawn from the original file once and
-// kept on the default disk beside it; a file it can't draw keeps an empty
-// track, so it isn't read again. Without the original it's empty.
+// Track is the activity's track, its series over the activity's own time. It's
+// drawn from the original file once for those times and kept on the default
+// disk beside it; a file it can't draw keeps an empty track, so it isn't read
+// again. Without the original it's empty.
 func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, error) {
 	if a.format == "" {
 		return &archives.Track{}, nil
 	}
-	cached := trackPath(userID, a.ID)
+	cached := trackPath(userID, a)
 	missing, err := storage.Missing(ctx, cached)
 	if err != nil {
 		return nil, err
@@ -169,7 +181,7 @@ func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, erro
 	if err != nil {
 		return nil, err
 	}
-	if drawn, err := archives.ReadTrack(a.format, original); err == nil {
+	if drawn, err := archives.ReadTrack(a.format, original, a.from, a.to); err == nil {
 		track = drawn
 	}
 	data, err := json.Marshal(track)

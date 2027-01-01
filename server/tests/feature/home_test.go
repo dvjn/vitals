@@ -3,6 +3,8 @@ package feature_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +14,10 @@ import (
 	"go.laravel.com/storage"
 
 	"app/actions"
+	"app/activities"
+	"app/archives"
 	"app/database/factories"
+	"app/models"
 	"app/tests"
 )
 
@@ -175,4 +180,126 @@ func TestHomeShowsAnActivityOfSeveralSourcesOnce(t *testing.T) {
 	client.ActingAs(&user).Get("/").AssertOK().
 		AssertPropCount("recent", 1).
 		AssertProp("recent.0.id", file)
+}
+
+// earlyTrack is the activity file of a walk from 06:00 to 06:30, at 2 m/s. Its
+// track has five faster hours before it and ten minutes after, and holds a
+// heart rate during the walk only when given one.
+func earlyTrack(heartRate int) string {
+	var track strings.Builder
+	walk, dist := time.Date(2024, 3, 9, 6, 0, 0, 0, time.UTC), 0
+	for minute := -300; minute <= 40; minute++ {
+		bpm, metres := 100, 600
+		if minute > 0 && minute <= 30 {
+			metres = 120
+		}
+		if minute >= 0 && minute <= 30 {
+			bpm = heartRate
+		}
+		dist += metres
+		fmt.Fprintf(&track, "<Trackpoint><Time>%s</Time><Position><LatitudeDegrees>%f</LatitudeDegrees><LongitudeDegrees>10</LongitudeDegrees></Position><DistanceMeters>%d</DistanceMeters>",
+			walk.Add(time.Duration(minute)*time.Minute).Format(time.RFC3339), 50+float64(dist)/111_000, dist)
+		if bpm > 0 {
+			fmt.Fprintf(&track, "<HeartRateBpm><Value>%d</Value></HeartRateBpm>", bpm)
+		}
+		track.WriteString("</Trackpoint>")
+	}
+	return `<TrainingCenterDatabase><Activities><Activity Sport="Walking"><Lap><TotalTimeSeconds>1500</TotalTimeSeconds><DistanceMeters>3600</DistanceMeters><Track>` +
+		track.String() + `</Track></Lap></Activity></Activities></TrainingCenterDatabase>`
+}
+
+func importEarlyTrack(t *testing.T, client *laraveltest.Client, user *models.User, start, file string) {
+	t.Helper()
+	importArchive(client, user, "google-takeout", "takeout.zip", zipOf(t,
+		entry{"Takeout/Fit/Activities/2024-03-09T" + start + ".000+00_00_PT25M_Walking.tcx", file})).AssertRedirect("/imports")
+}
+
+func latestTrack(t *testing.T, client *laraveltest.Client, userID int64) *archives.Track {
+	t.Helper()
+	recent, err := activities.Recent(client.Context(), userID, 1)
+	if err != nil || len(recent) != 1 {
+		t.Fatalf("recent = %+v, %v", recent, err)
+	}
+	track, err := activities.Track(client.Context(), userID, recent[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return track
+}
+
+func TestAFitFilesSeriesAreOfItsSessionsTime(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	importEarlyTrack(t, client, &user, "06_00_00", earlyTrack(150))
+
+	whole := latestTrack(t, client, user.ID)
+	if len(whole.Route) != 200 || len(whole.HeartRate) != 120 || whole.HeartRate[0] != 100 || whole.Speed[0] != 10 {
+		t.Fatalf("without a session = %+v", whole)
+	}
+
+	// The track drawn before is of other times.
+	session := fitSession("walk", "walking", "2024-03-09T06:00:00Z", "2024-03-09T06:30:00Z", nil)
+	storeRows(t, client, user.ID, session)
+	for range 2 {
+		got := latestTrack(t, client, user.ID)
+		if !reflect.DeepEqual(got.HeartRate, slices.Repeat([]float64{150}, 120)) || !reflect.DeepEqual(got.Speed, slices.Repeat([]float64{2}, 120)) || !reflect.DeepEqual(got.Route, whole.Route) {
+			t.Fatalf("with its session = %+v", got)
+		}
+	}
+
+	longer := fitSession("walk", "walking", "2024-03-09T06:00:00Z", "2024-03-09T06:40:00Z", nil)
+	storeRows(t, client, user.ID, longer)
+	if got := latestTrack(t, client, user.ID); got.HeartRate[0] != 150 || got.HeartRate[119] != 100 || got.Speed[119] != 10 {
+		t.Fatalf("with a longer session = %+v", got)
+	}
+
+	longer.deleted = true
+	storeRows(t, client, user.ID, longer)
+	if got := latestTrack(t, client, user.ID); !reflect.DeepEqual(got, whole) {
+		t.Fatalf("without its session again = %+v", got)
+	}
+}
+
+func TestAFitFileWithoutSamplesInItsSessionShowsTheDevicesHeartRate(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	importEarlyTrack(t, client, &user, "06_00_00", earlyTrack(0))
+	storeRows(t, client, user.ID,
+		fitSession("walk", "walking", "2024-03-09T06:00:00Z", "2024-03-09T06:30:00Z", nil),
+		rawRow{kind: "health.heart_rate", at: "2024-03-09T06:10:00Z", payload: map[string]any{"beats per minute": "133", "data source": "Band"}})
+
+	client.ActingAs(&user).Get("/").AssertOK().
+		AssertPropCount("recent", 1).
+		AssertPropCount("recent.0.heart_rate", 30).
+		AssertProp("recent.0.heart_rate.0", 133).
+		AssertProp("recent.0.speed.0", 2)
+}
+
+func TestAFitFileWhoseTrackEndsBeforeItsSessionHasNoSeries(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	importEarlyTrack(t, client, &user, "07_00_00", earlyTrack(150))
+	storeRows(t, client, user.ID, fitSession("walk", "walking", "2024-03-09T07:00:00Z", "2024-03-09T07:30:00Z", nil))
+
+	if got := latestTrack(t, client, user.ID); got.HeartRate != nil || got.Speed != nil || len(got.Route) != 200 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestAnOrdinaryFilesSeriesAreOfItsTrack(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	user := client.Create(factories.User)
+	// A reading each second for 59 seconds, of an activity of 60.
+	importFiles(client, &user, "strava", entry{"Run.fit", string(fitActivity(t, fitOptions{sport: typedef.SportRunning, heartRate: true}))}).AssertRedirect("/imports")
+
+	heartRate := make([]float64, 120)
+	for second := range 60 {
+		for slice := min(119, second*120/59); slice < 120; slice++ {
+			heartRate[slice] = float64(140 + second%20)
+		}
+	}
+	got := latestTrack(t, client, user.ID)
+	if !reflect.DeepEqual(got.HeartRate, heartRate) || !reflect.DeepEqual(got.Speed, slices.Repeat([]float64{8.47}, 120)) {
+		t.Fatalf("got %+v", got)
+	}
 }

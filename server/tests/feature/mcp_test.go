@@ -574,3 +574,33 @@ func TestMCPGivesTheNumbersOnlyACopyHolds(t *testing.T) {
 		t.Fatalf("activity = %+v", a)
 	}
 }
+
+func TestMCPGivesAFitFileItsSessionsTimes(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		fitFile("file", "2024-03-09T06_00_00+00_00_PT25M0.25S_Walking.tcx", "2024-03-04T06:00:00Z", 433800),
+		fitSession("walk", "walking", "2024-03-09T06:00:00Z", "2024-03-09T06:30:00Z", nil))
+	session := mcpSession(t, client, readToken(t, client, user.ID))
+
+	type item struct {
+		RecordID int64 `json:"record_id"`
+		Start    string
+		End      string
+	}
+	type list struct{ Activities []item }
+	on := func(date string) []item {
+		return callTool[list](t, client, session, "list_activities", map[string]any{"timezone": "UTC", "from": date, "to": date}).Activities
+	}
+	if got := on("2024-03-04"); len(got) != 0 {
+		t.Errorf("on the day its track begins = %+v", got)
+	}
+	got := on("2024-03-09")
+	if len(got) != 1 || !strings.Contains(got[0].Start, "2024-03-09T06:00") || !strings.Contains(got[0].End, "2024-03-09T06:30") {
+		t.Fatalf("on its day = %+v", got)
+	}
+	record := callTool[struct{ Activity *item }](t, client, session, "get_record", map[string]any{"timezone": "UTC", "record_id": got[0].RecordID})
+	if record.Activity == nil || *record.Activity != got[0] {
+		t.Errorf("record = %+v", record.Activity)
+	}
+}

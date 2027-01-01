@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
+	"app/activities"
 	"app/database/factories"
 	"app/jobs"
 	"app/measures"
@@ -334,6 +336,106 @@ func TestAFitSessionIsACopyOfItsFile(t *testing.T) {
 		}
 	}
 	if want := map[string][]string{"early": {"walk"}, "band": {"ride"}, "alone": nil}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// workoutsOn is the workouts with a moment on a day: when each began, how long
+// it took and how many copies it has, by its record's id at the source.
+func workoutsOn(t *testing.T, client *laraveltest.Client, userID int64, date string) map[string]string {
+	t.Helper()
+	all, err := measures.Sessions(client.Context(), userID, measures.Workout, day(date), day(date).AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, o := range all {
+		out[o.ExternalID] = fmt.Sprintf("%s %s %d", o.Start.UTC().Format(time.DateTime), o.End.Sub(o.Start), len(o.Copies))
+	}
+	return out
+}
+
+func TestAFitFileTakesItsSessionsTimes(t *testing.T) {
+	walk := fitSession("walk", "walking", "2024-03-09T06:00:00Z", "2024-03-09T06:30:00Z", nil)
+	for name, trackStart := range map[string]string{
+		"hours before": "2024-03-09T01:00:00Z", "the day before": "2024-03-08T20:00:00Z", "days before": "2024-03-04T06:00:00Z",
+	} {
+		start, _ := time.Parse(time.RFC3339, trackStart)
+		file := fitFile("file", "2024-03-09T11_30_00+05_30_PT25M0.25S_Walking.tcx", trackStart, day("2024-03-09").Add(6*time.Hour+30*time.Minute).Sub(start).Seconds())
+		for order, rows := range map[string][]rawRow{"file first": {file, walk}, "session first": {walk, file}} {
+			t.Run(name+", "+order, func(t *testing.T) {
+				client := tests.New(t)
+				user := client.Create(factories.User)
+				for _, row := range rows {
+					storeRows(t, client, user.ID, row)
+				}
+				for d := day("2024-03-01"); d.Before(day("2024-03-15")); d = d.AddDate(0, 0, 1) {
+					want := map[string]string{}
+					if d.Equal(day("2024-03-09")) {
+						want["file"] = "2024-03-09 06:00:00 30m0s 1"
+					}
+					if got := workoutsOn(t, client, user.ID, d.Format(time.DateOnly)); !reflect.DeepEqual(got, want) {
+						t.Errorf("%s = %v", d.Format(time.DateOnly), got)
+					}
+				}
+				recent, err := activities.Recent(client.Context(), user.ID, 5)
+				if err != nil || len(recent) != 1 {
+					t.Fatalf("recent = %+v, %v", recent, err)
+				}
+				if a := recent[0]; a.ID != "file" || a.Name != "Walking" || !a.StartTime.Equal(day("2024-03-09").Add(6*time.Hour)) ||
+					*a.ElapsedSeconds != 1800 || *a.TimerSeconds != 1500 || *a.DistanceMeters != 2100 {
+					t.Errorf("recent = %+v", a)
+				}
+
+				// Without its session, the file is all there is to go by.
+				walk := walk
+				walk.deleted = true
+				storeRows(t, client, user.ID, walk)
+				recent, err = activities.Recent(client.Context(), user.ID, 5)
+				if err != nil || len(recent) != 1 || !recent[0].StartTime.Equal(start) {
+					t.Errorf("without the session = %+v, %v", recent, err)
+				}
+			})
+		}
+	}
+}
+
+func TestOnlyAFitFileWithASessionTakesItsTimes(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		fitFile("alone", "2024-03-02T06_00_00+00_00_PT25M_Walking.tcx", "2024-03-02T01:00:00Z", 19800),
+		fitFile("other", "Morning_Walk.tcx", "2024-03-04T01:00:00Z", 19800),
+		fitSession("walk", "walking", "2024-03-04T06:00:00Z", "2024-03-04T06:30:00Z", nil))
+	storeRowsFrom(t, client, user.ID, "strava",
+		fitFile("strava", "2024-03-06T06_00_00+00_00_PT25M_Walking.tcx", "2024-03-06T01:00:00Z", 19800))
+	storeRows(t, client, user.ID, fitSession("same", "walking", "2024-03-06T06:00:00Z", "2024-03-06T06:30:00Z", nil))
+
+	for date, want := range map[string]map[string]string{
+		"2024-03-02": {"alone": "2024-03-02 01:00:00 5h30m0s 0"},
+		"2024-03-04": {"other": "2024-03-04 01:00:00 5h30m0s 0", "walk": "2024-03-04 06:00:00 30m0s 0"},
+		"2024-03-06": {"strava": "2024-03-06 01:00:00 5h30m0s 1"},
+	} {
+		if got := workoutsOn(t, client, user.ID, date); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %v", date, got)
+		}
+	}
+}
+
+func TestALongTrackDoesntJoinTwoWorkouts(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		// Its track holds the run before it, for most of its time.
+		fitFile("walk-file", "2024-03-02T08_00_00+00_00_PT25M_Walking.tcx", "2024-03-02T06:30:00Z", 7200),
+		fitSession("walk", "walking", "2024-03-02T08:00:00Z", "2024-03-02T08:30:00Z", nil),
+		fitSession("run", "running", "2024-03-02T06:30:00Z", "2024-03-02T07:50:00Z", nil))
+	// The walk again, which the whole track would be too long to match.
+	storeRowsFrom(t, client, user.ID, "google_health",
+		googleRow("exercise", "band", "exercise", "2024-03-02T08:00:00Z", "2024-03-02T08:31:00Z", map[string]any{"exerciseType": "WALKING"}))
+
+	want := map[string]string{"walk-file": "2024-03-02 08:00:00 30m0s 2", "run": "2024-03-02 06:30:00 1h20m0s 0"}
+	if got := workoutsOn(t, client, user.ID, "2024-03-02"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v", got)
 	}
 }

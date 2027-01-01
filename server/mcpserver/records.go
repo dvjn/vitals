@@ -309,13 +309,20 @@ func (t tools) occasionOf(ctx context.Context, r *warehouse.Record) (*measures.O
 	if sessionType == "" || r.RecordedAt == nil {
 		return nil, nil
 	}
-	near, err := measures.Sessions(ctx, t.userID, sessionType, r.RecordedAt.AddDate(0, 0, -1), r.RecordedAt.AddDate(0, 0, 1))
-	if err != nil {
-		return nil, err
-	}
-	for _, o := range near {
-		if o.RecordID == r.ID || slices.ContainsFunc(o.Copies, func(c measures.Session) bool { return c.RecordID == r.ID }) {
-			return &o, nil
+	// A Fit file's record is of when its track begins, which may be days
+	// before the workout.
+	for _, at := range []time.Time{*r.RecordedAt, measures.FitFileStart(r.Payload)} {
+		if at.IsZero() {
+			continue
+		}
+		near, err := measures.Sessions(ctx, t.userID, sessionType, at.AddDate(0, 0, -1), at.AddDate(0, 0, 1))
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range near {
+			if o.RecordID == r.ID || slices.ContainsFunc(o.Copies, func(c measures.Session) bool { return c.RecordID == r.ID }) {
+				return &o, nil
+			}
 		}
 	}
 	return nil, nil
