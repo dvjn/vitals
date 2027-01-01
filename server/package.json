@@ -28,7 +28,7 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
     },
     "devDependencies": {
-        "@types/node": "22.20.8",
+        "@types/node": "26.6.12",
         "laravel-vite-plugin": "3.2.2",
         "vite-plus": "1.12.0"
     },
