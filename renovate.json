@@ -1,7 +1,57 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     "extends": ["github>dvjn/upkeep//renovate/preset"],
+    "customDatasources": {
+        "mise-java": {
+            "description": "The Temurin JDKs as mise names them: Adoptium's own names fold a fourth version number into the build",
+            "defaultRegistryUrlTemplate": "https://mise-java.jdx.dev/jvm/ga/linux/x86_64.json",
+            "transformTemplates": [
+                "{\"homepage\": \"https://adoptium.net\", \"releases\": $distinct($[vendor = 'temurin' and image_type = 'jdk'].version).{\"version\": $}}"
+            ]
+        },
+        "gradle-checksum": {
+            "description": "Gradle's releases with the checksums of their -bin.zip",
+            "defaultRegistryUrlTemplate": "https://services.gradle.org/versions/all",
+            "transformTemplates": [
+                "{\"homepage\": \"https://gradle.org\", \"sourceUrl\": \"https://github.com/gradle/gradle\", \"releases\": $[$not(snapshot or nightly or releaseNightly or broken) and rcFor = '' and milestoneFor = ''].{\"version\": version, \"digest\": checksum}}"
+            ]
+        }
+    },
+    "customManagers": [
+        {
+            "description": "The Gradle wrapper's URL and checksum change together",
+            "customType": "regex",
+            "managerFilePatterns": ["/(^|/)gradle-wrapper\\.properties$/"],
+            "matchStrings": [
+                "distributionUrl=\\S+/gradle-(?<currentValue>[\\d.]+)-bin\\.zip\\s[\\s\\S]*?distributionSha256Sum=(?<currentDigest>[a-f0-9]{64})"
+            ],
+            "depNameTemplate": "gradle",
+            "datasourceTemplate": "custom.gradle-checksum",
+            "versioningTemplate": "gradle"
+        }
+    ],
+    "gradle-wrapper": {
+        "description": "It leaves the checksum stale unless it may run the wrapper, so the custom manager does this",
+        "enabled": false
+    },
+    "vulnerabilityAlerts": {
+        "description": "Vite+ stays out of the security group, to move with its core: both to the latest, as its lowest fixed version could need an older core",
+        "groupName": "{{#if (containsString packageName 'vite-plus')}}vite plus{{else}}security fixes{{/if}}",
+        "vulnerabilityFixStrategy": "highest"
+    },
     "packageRules": [
+        {
+            "description": "Vite+ needs the exact core it was released with, which the vite alias and its override name",
+            "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"],
+            "groupName": "vite plus",
+            "separateMajorMinor": false
+        },
+        {
+            "matchManagers": ["mise"],
+            "matchDepNames": ["java"],
+            "overrideDatasource": "custom.mise-java",
+            "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(\\.(?<build>\\d+))?\\+(?<revision>\\d+)\\.0\\.LTS$"
+        },
         {
             "description": "The Android app's libraries and build plugins share one PR, listed under Dependencies: they ship in the app",
             "matchManagers": ["gradle"],
