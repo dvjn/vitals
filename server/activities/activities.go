@@ -181,7 +181,7 @@ func Track(ctx context.Context, userID int64, a Activity) (*archives.Track, erro
 
 // sentence is a source's word for a sport as a name: "Strength training".
 func sentence(sport string) string {
-	words := strings.ToLower(strings.ReplaceAll(sport, "_", " "))
+	words := strings.ToLower(strings.NewReplacer("_", " ", ".", " ").Replace(sport))
 	return strings.ToUpper(words[:1]) + words[1:]
 }
 

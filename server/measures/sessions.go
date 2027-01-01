@@ -33,7 +33,11 @@ var sessionKinds = map[kindKey]struct {
 	{googleHealth, "exercise"}:               {Workout, googleExercise},
 	{googleTakeout, "health.user_exercises"}: {Workout, takeoutExercise},
 	{healthConnect, "exercise_session"}:      {Workout, phoneExercise},
+	{googleTakeout, fitSessions}:             {Workout, fitSession},
 }
+
+// fitSessions is the kind of Google Fit's sessions in a Takeout.
+const fitSessions = "fit.session"
 
 const takeoutStages = "health.user_sleep_stages"
 
@@ -345,6 +349,64 @@ func takeoutExercise(payload json.RawMessage) *Session {
 		}}
 }
 
+// notWorkouts are the activities of Fit sessions that aren't exercise.
+// https://developers.google.com/fit/rest/v1/reference/activity-types
+var notWorkouts = []string{"sleep", "still", "in_vehicle", "tilting", "elevator", "escalator", "unknown"}
+
+// fitSession reads a Google Fit workout. A session of sleep is left out: it
+// holds no time asleep and no stages, only a start and an end.
+func fitSession(payload json.RawMessage) *Session {
+	var p struct {
+		Activity    string `json:"fitnessActivity"`
+		Start       string `json:"startTime"`
+		End         string `json:"endTime"`
+		Active      string `json:"duration"`
+		Name        string `json:"name"`
+		Application struct {
+			PackageName string `json:"packageName"`
+		} `json:"application"`
+		Aggregate []struct {
+			Metric string `json:"metricName"`
+			Float  number `json:"floatValue"`
+			Int    number `json:"intValue"`
+		} `json:"aggregate"`
+	}
+	if json.Unmarshal(payload, &p) != nil {
+		return nil
+	}
+	// "sleep.light" is a sleep as "sleep" is.
+	if activity, _, _ := strings.Cut(p.Activity, "."); slices.Contains(notWorkouts, activity) {
+		return nil
+	}
+	s := &Session{Start: moment(p.Start), End: moment(p.End), Origin: p.Application.PackageName,
+		Details: Details{Sport: p.Activity, Title: p.Name}}
+	// The start and end hold the pauses too; the duration doesn't.
+	if active, err := time.ParseDuration(p.Active); err == nil && active > 0 {
+		seconds := active.Seconds()
+		s.MovingSeconds = &seconds
+	}
+	for _, a := range p.Aggregate {
+		value := cmp.Or(a.Float.v, a.Int.v)
+		switch a.Metric {
+		case "com.google.distance.delta":
+			s.DistanceMeters = value
+		case "com.google.calories.expended":
+			s.EnergyKcal = value
+		case "com.google.step_count.delta":
+			s.Steps = value
+		}
+	}
+	return s
+}
+
+// fitFileStart is the start of the Fit session an activity file is of, which
+// Google Fit names the file by ("2024-03-01T06_00_00.000+00_00_PT30M_Running.tcx"),
+// or zero for another file.
+func (s Session) fitFileStart() time.Time {
+	start, _, _ := strings.Cut(s.FileName, "_PT")
+	return moment(strings.ReplaceAll(start, "_", ":"))
+}
+
 func activityFile(payload json.RawMessage) *Session {
 	var p struct {
 		File struct {
@@ -620,7 +682,9 @@ func rank(s Session) int {
 // least half of the longer of the two: a walk within a long activity is its
 // own. A person sleeps once at a time, so a sleep is a copy when the ones
 // kept cover half of it between them, as when one source holds a night in two
-// parts; it goes under the one it shares most time with.
+// parts; it goes under the one it shares most time with. A Fit session is a
+// copy of its own file whatever they share, since the file's track may begin
+// long before the session.
 func link(sessions []Session) []Occasion {
 	order := slices.Clone(sessions)
 	slices.SortStableFunc(order, func(a, b Session) int {
@@ -630,13 +694,17 @@ func link(sessions []Session) []Occasion {
 	day := func(at time.Time) int64 { return at.Unix() / 86400 }
 	// Which of them started on each day, so each is compared with few.
 	started := map[int64][]int{}
+	// Which of them holds the file of the Fit session that started then.
+	files := map[int64]int{}
 	for _, s := range order {
 		var near []int
 		for d := day(s.Start) - 1; d <= max(day(s.Start)+1, day(s.End)); d++ {
 			near = append(near, started[d]...)
 		}
 		best, most := -1, 0.0
-		if s.Type != Sleep || covered(s, out, near) >= 0.5 {
+		if of, ok := files[s.Start.UnixMilli()]; ok && s.Kind == fitSessions {
+			best = of
+		} else if s.Type != Sleep || covered(s, out, near) >= 0.5 {
 			for _, i := range near {
 				shared := overlap(out[i].Session, s)
 				if s.Type == Sleep {
@@ -648,10 +716,14 @@ func link(sessions []Session) []Occasion {
 			}
 		}
 		if best < 0 {
-			started[day(s.Start)] = append(started[day(s.Start)], len(out))
+			best = len(out)
+			started[day(s.Start)] = append(started[day(s.Start)], best)
 			out = append(out, Occasion{Session: s})
 		} else {
 			out[best].Copies = append(out[best].Copies, s)
+		}
+		if at := s.fitFileStart(); !at.IsZero() {
+			files[at.UnixMilli()] = best
 		}
 	}
 	for i := range out {

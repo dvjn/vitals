@@ -497,3 +497,28 @@ func TestMCPSaysInPlainWordsWhatItCantDo(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPGivesTheNumbersOnlyACopyHolds(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		fitFile("file", "2024-03-02T06_00_00+00_00_PT25M0.25S_Walking.tcx", "2024-03-02T01:00:00Z", 19800),
+		fitSession("walk", "walking", "2024-03-02T06:00:00Z", "2024-03-02T06:30:00Z", nil))
+	session := mcpSession(t, client, readToken(t, client, user.ID))
+
+	out := callTool[struct {
+		Activities []struct {
+			Steps  *float64
+			Copies []struct {
+				Steps  float64 `json:"steps"`
+				Energy float64 `json:"energy_kcal"`
+			} `json:"copies"`
+		} `json:"activities"`
+	}](t, client, session, "list_activities", map[string]any{"timezone": "UTC"})
+	if len(out.Activities) != 1 || len(out.Activities[0].Copies) != 1 {
+		t.Fatalf("activities = %+v", out)
+	}
+	if a := out.Activities[0]; a.Steps != nil || a.Copies[0].Steps != 2800 || a.Copies[0].Energy != 120.5 {
+		t.Fatalf("activity = %+v", a)
+	}
+}

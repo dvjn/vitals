@@ -191,6 +191,131 @@ func TestRecordsOfOneWorkoutAreLinkedAndNoneIsLost(t *testing.T) {
 	}
 }
 
+// fitSession is a Google Fit session as a Takeout holds it, of a walk with
+// pauses unless the activity says otherwise.
+func fitSession(id, activity, start, end string, fields map[string]any) rawRow {
+	payload := map[string]any{
+		"fitnessActivity": activity, "startTime": start, "endTime": end, "duration": "1500.250s",
+		"segment": []any{map[string]any{"fitnessActivity": activity, "startTime": start, "endTime": end}},
+		"aggregate": []any{
+			map[string]any{"metricName": "com.google.calories.expended", "floatValue": 120.5},
+			map[string]any{"metricName": "com.google.active_minutes", "intValue": 25},
+			map[string]any{"metricName": "com.google.distance.delta", "floatValue": 2100.5},
+			map[string]any{"metricName": "com.google.speed.summary", "floatValue": 1.4},
+			map[string]any{"metricName": "com.google.step_count.delta", "intValue": 2800},
+			map[string]any{"metricName": "com.google.heart_minutes.summary", "floatValue": 20},
+		},
+		"application": map[string]any{"packageName": "com.example.fit"},
+	}
+	for name, value := range fields {
+		payload[name] = value
+	}
+	return rawRow{kind: "fit.session", id: id, at: start, payload: payload}
+}
+
+// fitFile is the activity file of a Fit session, its track beginning when
+// given rather than when the session does.
+func fitFile(id, name, start string, seconds float64) rawRow {
+	return rawRow{kind: "activity_file", id: id, at: start, payload: map[string]any{
+		"file":    map[string]any{"sha256": id, "name": name, "format": "tcx"},
+		"summary": map[string]any{"sport": "walking", "start_time": start, "elapsed_seconds": seconds, "timer_seconds": 1500, "distance_m": 2100},
+	}}
+}
+
+func TestAFitSessionIsAWorkoutWithItsNumbers(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		fitSession("walk", "walking", "2024-03-01T06:00:00.500Z", "2024-03-01T06:30:00Z", nil),
+		fitSession("game", "football.soccer", "2024-03-02T06:00:00Z", "2024-03-02T07:00:00Z", map[string]any{"name": "Sunday game", "aggregate": []any{}}))
+
+	all, err := measures.Sessions(client.Context(), user.ID, measures.Workout, day("2024-03-01"), day("2024-03-03"))
+	if err != nil || len(all) != 2 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	if game := all[0]; game.Title != "Sunday game" || measures.SportName(game.Sport) != "football soccer" || game.DistanceMeters != nil || game.Steps != nil {
+		t.Errorf("game = %+v", game)
+	}
+	walk := all[1]
+	if walk.Sport != "walking" || walk.Origin != "com.example.fit" || walk.End.Sub(walk.Start) != 30*time.Minute-500*time.Millisecond ||
+		*walk.MovingSeconds != 1500.25 || *walk.DistanceMeters != 2100.5 || *walk.EnergyKcal != 120.5 || *walk.Steps != 2800 || walk.AvgHeartRate != nil {
+		t.Errorf("walk = %+v", walk)
+	}
+}
+
+func TestFitSessionsThatArentExerciseAreLeftOut(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	for i, activity := range []string{"sleep", "sleep.light", "still", "in_vehicle", "tilting", "elevator", "escalator", "unknown"} {
+		start := day("2024-03-01").AddDate(0, 0, i)
+		storeRows(t, client, user.ID, fitSession(activity, activity, start.Format(time.RFC3339), start.Add(time.Hour).Format(time.RFC3339), nil))
+	}
+	if n := countOf(t, client, `select count(*) from recorded_sessions`); n != 0 {
+		t.Fatalf("%d read", n)
+	}
+}
+
+func TestAFitSessionIsACopyOfItsFile(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		// Its track begins hours before the session it's named by.
+		fitFile("early", "2024-03-02T11_30_00.5+05_30_PT25M0.25S_Walking.tcx", "2024-03-02T01:00:00Z", 19800),
+		fitSession("walk", "walking", "2024-03-02T06:00:00.500Z", "2024-03-02T06:30:00Z", nil),
+		// Another source's record of this one shares its time.
+		fitSession("ride", "biking", "2024-03-02T09:00:00Z", "2024-03-02T10:00:00Z", nil),
+		fitSession("alone", "running", "2024-03-02T12:00:00Z", "2024-03-02T12:30:00Z", nil))
+	storeRowsFrom(t, client, user.ID, "google_health",
+		googleRow("exercise", "band", "exercise", "2024-03-02T09:00:00Z", "2024-03-02T10:01:00Z", map[string]any{"exerciseType": "BIKING",
+			"metricsSummary": map[string]any{"distanceMillimeters": 9000000}}))
+
+	all, err := measures.Sessions(client.Context(), user.ID, measures.Workout, day("2024-03-02"), day("2024-03-03"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, o := range all {
+		got[o.ExternalID] = nil
+		for _, c := range o.Copies {
+			got[o.ExternalID] = append(got[o.ExternalID], c.ExternalID)
+		}
+	}
+	if want := map[string][]string{"early": {"walk"}, "band": {"ride"}, "alone": nil}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestANewVersionReadsOnlyTheKindsItChanged(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRows(t, client, user.ID,
+		fitSession("walk", "walking", "2024-03-01T06:00:00Z", "2024-03-01T06:30:00Z", nil),
+		fitSession("run", "running", "2024-03-05T06:00:00Z", "2024-03-05T06:30:00Z", nil),
+		steps("2024-03-01T08:00:00Z", "Band", "10"), steps("2024-03-02T08:00:00Z", "Band", "20"))
+	// As the version before left them, with a day of its own rebuild unread.
+	for _, query := range []string{
+		`update measure_builds set version = 3`, `delete from recorded_sessions`, `delete from measure_totals`,
+		`insert into stale_days (user_id, source, kind, day, rebuild) select id, 'google-takeout', 'health.steps', '2024-03-02', true from users`,
+	} {
+		if _, err := db.Exec(client.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := jobs.QueueMeasures(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOf(t, client, `select count(*) from recorded_sessions`); n != 2 {
+		t.Errorf("%d workouts read", n)
+	}
+	// Only the day left unread is, of a kind that didn't change.
+	if got := dailyOf(t, client, user.ID, "steps", "2024-03-01", "2024-03-02"); len(got) != 1 || got["2024-03-02"].Sum != 20 {
+		t.Errorf("steps = %+v", got)
+	}
+	if people, err := measures.Waiting(client.Context()); err != nil || len(people) != 0 {
+		t.Errorf("waiting = %v, %v", people, err)
+	}
+}
+
 func googleRow(kind, id, field, start, end string, fields map[string]any) rawRow {
 	fields["interval"] = map[string]any{"startTime": start, "endTime": end}
 	return rawRow{kind: kind, id: id, at: start, payload: map[string]any{field: fields}}

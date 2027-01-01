@@ -44,13 +44,16 @@ type copyItem struct {
 	Asleep    *float64 `json:"asleep_min,omitempty"`
 	Distance  *float64 `json:"distance_m,omitempty"`
 	HeartRate *float64 `json:"avg_heart_rate,omitempty"`
+	Energy    *float64 `json:"energy_kcal,omitempty"`
+	Steps     *float64 `json:"steps,omitempty"`
 }
 
 func copyItems(copies []measures.Session) []copyItem {
 	var out []copyItem
 	for _, c := range copies {
 		out = append(out, copyItem{RecordID: c.RecordID, Source: c.Source, Origin: c.Origin,
-			Asleep: rounded(c.AsleepMinutes), Distance: rounded(c.DistanceMeters), HeartRate: rounded(c.AvgHeartRate)})
+			Asleep: rounded(c.AsleepMinutes), Distance: rounded(c.DistanceMeters), HeartRate: rounded(c.AvgHeartRate),
+			Energy: rounded(c.EnergyKcal), Steps: rounded(c.Steps)})
 	}
 	return out
 }

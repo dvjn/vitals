@@ -105,7 +105,8 @@ func Unread(ctx context.Context, userID int64) (int64, error) {
 const one = `pg_try_advisory_xact_lock(hashtext('measures'), ?::int)`
 
 // Rebuild marks every day of a person's records stale, once for each version
-// of the map: those of kinds that hold measures first, and the newest first.
+// of the map, or only those of the kinds that changed since the version they
+// were read by: kinds that hold measures first, and the newest days first.
 // It steps through the store's index from one day that has records to the
 // next. It reports whether another reader is at work.
 func Rebuild(ctx context.Context, userID int64) (busy bool, err error) {
@@ -114,13 +115,18 @@ func Rebuild(ctx context.Context, userID int64) (busy bool, err error) {
 		if err != nil || !free {
 			return !free, err
 		}
-		built, err := db.SelectOne[bool](ctx, `
-			select exists (select 1 from measure_builds where user_id = ? and version = ?)`, userID, Version)
-		if err != nil || built {
+		built, err := db.SelectOne[int](ctx, `
+			select coalesce(max(version), 0) from measure_builds where user_id = ?`, userID)
+		if err != nil || built == Version {
 			return false, err
 		}
-		if _, err := db.Exec(ctx, `delete from stale_days where user_id = ? and rebuild`, userID); err != nil {
-			return false, err
+		onlySources, onlyKinds, some := changedSince(built)
+		// The days an unfinished rebuild left are still to be read when this
+		// one doesn't mark them all.
+		if !some {
+			if _, err := db.Exec(ctx, `delete from stale_days where user_id = ? and rebuild`, userID); err != nil {
+				return false, err
+			}
 		}
 		sources, kinds := mapped()
 		var names, from, of []string
@@ -151,8 +157,12 @@ func Rebuild(ctx context.Context, userID int64) (busy bool, err error) {
 					where user_id = ? and (source, kind) > (k.source, k.kind)
 					order by source, kind limit 1
 				) n
+			), chosen as (
+				select source, kind from k where not ?
+				union all
+				select * from unnest(?::text[], ?::text[])
 			), d as (
-				select k.source, k.kind, n.day from k, lateral (
+				select k.source, k.kind, n.day from chosen k, lateral (
 					select (min(recorded_at) at time zone 'UTC')::date as day from raw_records r
 					where r.user_id = ? and r.source = k.source and r.kind = k.kind
 				) n where n.day is not null
@@ -167,17 +177,17 @@ func Rebuild(ctx context.Context, userID int64) (busy bool, err error) {
 			select ?, source, kind, day, true from (
 				select source, kind, day from d
 				union all
-				select source, kind, '-infinity'::date from k where exists (
+				select source, kind, '-infinity'::date from chosen k where exists (
 					select 1 from raw_records r
 					where r.user_id = ? and r.source = k.source and r.kind = k.kind and r.recorded_at is null
 				)
 				union all
 				-- Days whose records are all gone.
-				select source, kind, day from raw_days where user_id = ?
+				select source, kind, day from raw_days where user_id = ? and (source, kind) in (select source, kind from chosen)
 			) days
 			group by source, kind, day
 			order by ((source, kind) in (select * from unnest(?::text[], ?::text[]))) desc, source, kind, day desc`,
-			userID, userID, userID, userID, userID, userID, userID, sources, kinds); err != nil {
+			userID, userID, some, onlySources, onlyKinds, userID, userID, userID, userID, userID, sources, kinds); err != nil {
 			return false, err
 		}
 		_, err = db.Exec(ctx, `

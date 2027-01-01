@@ -9,8 +9,32 @@ package measures
 import "strings"
 
 // Version is the version of the map and of what's read by it. Changing
-// either bumps it, and every person's records are then read again.
-const Version = 3
+// either bumps it, and every person's records are then read again: only
+// those of the kinds in changed, when it lists the version.
+const Version = 4
+
+// changed is the kinds a version reads otherwise than the one before it. A
+// version that isn't here changed them all.
+var changed = map[int][]kindKey{
+	4: {{googleTakeout, fitSessions}},
+}
+
+// changedSince is the kinds read otherwise by the versions after one, or
+// false when that's all of them.
+func changedSince(version int) (sources, kinds []string, ok bool) {
+	if version > Version {
+		return nil, nil, false
+	}
+	for v := version + 1; v <= Version; v++ {
+		if changed[v] == nil {
+			return nil, nil, false
+		}
+		for _, k := range changed[v] {
+			sources, kinds = append(sources, k.source), append(kinds, k.kind)
+		}
+	}
+	return sources, kinds, true
+}
 
 // Aggregates of a measure's values.
 const (
