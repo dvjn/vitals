@@ -17,7 +17,7 @@ The pages are stock Material 3 components with the web app's colours, fonts and 
 
 ## Build
 
-Needs a JDK 21 (the root `mise.toml` installs one) and the Android SDK, at `ANDROID_HOME` or `sdk.dir` in `android/local.properties`. From the repository root:
+Needs the JDK that the root `mise.toml` installs and the Android SDK, at `ANDROID_HOME` or `sdk.dir` in `android/local.properties`. From the repository root:
 
 - `mise run android:check`: lint, unit tests, and the debug and release APKs
 - `mise run android:build`: the debug APK, at `android/app/build/outputs/apk/debug/app-debug.apk`
