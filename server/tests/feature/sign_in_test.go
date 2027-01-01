@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/webtest"
+
 	"app/database/factories"
 	"app/models"
 	"app/tests"
@@ -47,14 +49,20 @@ func TestAnUnknownEmailAndAnSSOOnlyAccountGetTheSameAnswer(t *testing.T) {
 }
 
 func TestWrongPasswordsAreThrottled(t *testing.T) {
-	client := tests.New(t)
+	client := tests.New(t).Freeze()
 	user := client.Create(factories.User)
+	signIn := func(ip, password string) *webtest.Response {
+		return client.WithIP(ip).Post("/login", url.Values{"email": {user.Email}, "password": {password}})
+	}
 
 	for range 5 {
-		client.Post("/login", url.Values{"email": {user.Email}, "password": {"wrong"}}).AssertInvalid("password")
+		signIn("2001:db8::1", "wrong").AssertInvalidMessage("password", "Wrong email or password.")
 	}
-	client.Post("/login", url.Values{"email": {user.Email}, "password": {password}}).
-		AssertInvalid("password").AssertGuest()
+	// A client has a whole IPv6 network to send from.
+	for _, ip := range []string{"2001:db8::1", "2001:db8::2"} {
+		signIn(ip, password).AssertInvalidMessage("password", "Too many tries. Wait 12 seconds.").AssertGuest()
+	}
+	signIn("2001:db8:0:1::1", password).AssertRedirect("/").AssertAuthenticatedAs(&user)
 }
 
 func TestTheSignInPageOffersSSOOnceConfigured(t *testing.T) {
