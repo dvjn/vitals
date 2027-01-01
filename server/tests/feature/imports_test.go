@@ -288,7 +288,7 @@ func TestPeopleSeeOnlyTheirOwnImports(t *testing.T) {
 	me := client.Create(factories.User)
 	other := client.Create(factories.User)
 	for _, owner := range []models.User{me, other} {
-		imp := models.Import{UserID: owner.ID, Kind: "strava", Name: owner.Email + ".zip", Path: "imports/x", Status: models.ImportDone}
+		imp := models.Import{UserID: owner.ID, Kind: "strava", Name: owner.Email + ".zip", Path: "imports/" + owner.Email, Status: models.ImportDone}
 		if err := model.Create(client.Context(), &imp); err != nil {
 			t.Fatal(err)
 		}
