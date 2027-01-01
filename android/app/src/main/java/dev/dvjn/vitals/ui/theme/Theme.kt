@@ -1,11 +1,14 @@
 package dev.dvjn.vitals.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 private val Ink = Color(0xFF0A0B0D)
 private val Volt = Color(0xFFC6F000)
@@ -13,7 +16,7 @@ private val VoltBright = Color(0xFFD4FF3A)
 private val VoltText = Color(0xFF4A6400)
 
 /** The web app's colours as Material roles; volt can't be read on the pale background, so there `primary` is its dark green. */
-private val Light = lightColorScheme(
+internal val Light = lightColorScheme(
     primary = VoltText,
     onPrimary = Color.White,
     primaryContainer = Volt,
@@ -21,6 +24,7 @@ private val Light = lightColorScheme(
     inversePrimary = VoltBright,
     secondary = VoltText,
     onSecondary = Color.White,
+    // Deeper than the web's soft accent, which a tonal button on this background would be lost in.
     secondaryContainer = Color(0xFFE3F2A8),
     onSecondaryContainer = Color(0xFF1C2600),
     tertiary = VoltText,
@@ -32,7 +36,7 @@ private val Light = lightColorScheme(
     surface = Color(0xFFECEEEA),
     onSurface = Ink,
     surfaceVariant = Color(0xFFE4E7E1),
-    onSurfaceVariant = Color(0xFF50565D),
+    onSurfaceVariant = Color(0xFF5D636B),
     surfaceTint = Ink,
     inverseSurface = Color(0xFF15171B),
     inverseOnSurface = Color(0xFFF5F6F7),
@@ -41,18 +45,18 @@ private val Light = lightColorScheme(
     errorContainer = Color(0xFFFBDDE2),
     onErrorContainer = Color(0xFF5C0010),
     outline = Color(0xFF7A8088),
-    outlineVariant = Color(0xFFD0D4CC),
+    outlineVariant = Color(0xFFC4C8C0),
     scrim = Color.Black,
     surfaceBright = Color(0xFFFFFFFF),
     surfaceDim = Color(0xFFD9DCD6),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFFFFFFF),
     surfaceContainer = Color(0xFFE4E7E1),
-    surfaceContainerHigh = Color(0xFFF6F7F4),
-    surfaceContainerHighest = Color(0xFFDFE2DC),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFE4E7E1),
 )
 
-private val Dark = darkColorScheme(
+internal val Dark = darkColorScheme(
     primary = VoltBright,
     onPrimary = Ink,
     primaryContainer = VoltBright,
@@ -71,7 +75,7 @@ private val Dark = darkColorScheme(
     surface = Ink,
     onSurface = Color(0xFFF5F6F7),
     surfaceVariant = Color(0xFF22252B),
-    onSurfaceVariant = Color(0xFFA0A6B0),
+    onSurfaceVariant = Color(0xFF8A909A),
     surfaceTint = Color(0xFFF5F6F7),
     inverseSurface = Color(0xFFF5F6F7),
     inverseOnSurface = Ink,
@@ -80,18 +84,36 @@ private val Dark = darkColorScheme(
     errorContainer = Color(0xFF3D1219),
     onErrorContainer = Color(0xFFFFC2CC),
     outline = Color(0xFF6B717A),
-    outlineVariant = Color(0xFF2C3037),
+    outlineVariant = Color(0xFF353943),
     scrim = Color.Black,
-    surfaceBright = Color(0xFF2C3037),
+    surfaceBright = Color(0xFF262930),
     surfaceDim = Ink,
-    surfaceContainerLowest = Color(0xFF050607),
+    surfaceContainerLowest = Ink,
     surfaceContainerLow = Color(0xFF15171B),
-    surfaceContainer = Color(0xFF1A1D22),
-    surfaceContainerHigh = Color(0xFF1F2228),
-    surfaceContainerHighest = Color(0xFF262930),
+    surfaceContainer = Color(0xFF22252B),
+    surfaceContainerHigh = Color(0xFF15171B),
+    surfaceContainerHighest = Color(0xFF22252B),
+)
+
+private val Square = RoundedCornerShape(0.dp)
+
+private val SquareShapes = Shapes(
+    extraSmall = Square,
+    small = Square,
+    medium = Square,
+    large = Square,
+    extraLarge = Square,
+    largeIncreased = Square,
+    extraLargeIncreased = Square,
+    extraExtraLarge = Square,
 )
 
 @Composable
 fun VitalsTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    MaterialTheme(
+        colorScheme = if (dark) Dark else Light,
+        shapes = SquareShapes,
+        typography = VitalsTypography,
+        content = content,
+    )
 }

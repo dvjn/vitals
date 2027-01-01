@@ -13,7 +13,7 @@ A Kotlin and Jetpack Compose app (`dev.dvjn.vitals`) that signs in to a vitals s
 
 Debug builds also send crashes, caught errors and interrupted syncs to the server's `POST /api/diagnostics`, with the device, the latest sync steps and the app's Logcat tail. Release builds send none.
 
-The pages are stock Material 3 components in the web app's colours. Each is its own activity, so Android draws the transitions and the back gesture.
+The pages are stock Material 3 components with the web app's colours, fonts and square corners, set in `ui/theme`. Each is its own activity, so Android draws the transitions and the back gesture. The fonts, Barlow and Barlow Condensed, are under the SIL Open Font License, which the app carries in `assets/licenses`.
 
 ## Build
 
