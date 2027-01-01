@@ -22,4 +22,5 @@ var All = []db.Migration{
 	{Name: "2026_12_30_000000_create_measures_tables", Run: createMeasuresTables},
 	{Name: "2026_12_30_000001_vacuum_raw_records_sooner", Run: vacuumRawRecordsSooner},
 	{Name: "2026_12_31_000000_add_received_at_to_oauth_tokens_table", Run: addReceivedAtToOAuthTokensTable},
+	{Name: "2027_01_01_000000_make_import_paths_unique", Run: makeImportPathsUnique},
 }

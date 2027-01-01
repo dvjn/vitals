@@ -2,7 +2,6 @@ package imports
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -10,8 +9,6 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
-	"go.laravel.com/model"
-	"go.laravel.com/queue"
 	"go.laravel.com/storage"
 	"go.laravel.com/str"
 	"go.laravel.com/validation"
@@ -96,13 +93,7 @@ func Store(r *web.Request) *web.Response {
 		Path:   dir,
 		Status: models.ImportQueued,
 	}
-	if err := model.Create(r, &imp); err != nil {
-		return web.Fail(err)
-	}
-	if _, err := queue.Dispatch(r, jobs.RunImport{ImportID: imp.ID}); err != nil {
-		if failErr := archives.Fail(r, imp.ID); failErr != nil {
-			err = errors.Join(err, failErr)
-		}
+	if err := jobs.QueueImport(r, imp); err != nil {
 		return web.Fail(err)
 	}
 	return web.Redirect("/imports")

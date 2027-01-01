@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/storage"
+	"go.laravel.com/str"
 
 	"app/archives"
 	"app/database/factories"
@@ -18,7 +19,7 @@ import (
 
 func importIn(t *testing.T, client *laraveltest.Client, userID int64, kind, status string) models.Import {
 	t.Helper()
-	imp := models.Import{UserID: userID, Kind: kind, Name: "a.zip", Path: "imports/" + rowName(t, client), Status: status}
+	imp := models.Import{UserID: userID, Kind: kind, Name: "a.zip", Path: "imports/" + str.Random(8), Status: status}
 	if err := storage.Put(client.Context(), imp.Path+"/0/a.zip", stravaArchive(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -26,16 +27,6 @@ func importIn(t *testing.T, client *laraveltest.Client, userID int64, kind, stat
 		t.Fatal(err)
 	}
 	return imp
-}
-
-// rowName is a path of its own for the next import.
-func rowName(t *testing.T, client *laraveltest.Client) string {
-	t.Helper()
-	n, err := model.Query[models.Import]().Count(client.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(rune('a' + n))
 }
 
 func assertStatus(t *testing.T, client *laraveltest.Client, imp models.Import, status string) {

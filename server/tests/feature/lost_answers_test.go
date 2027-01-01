@@ -222,3 +222,27 @@ func TestASyncWhoseClaimWentUnansweredKeepsItsJob(t *testing.T) {
 		t.Error("the sync ended well without running, which drops its job")
 	}
 }
+
+func TestAnUploadWhoseImportWentUnansweredIsOneImport(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk())
+	ctx, l, user := overLossy(t, client)
+	upload := models.Import{UserID: user.ID, Kind: archives.Strava, Name: "a.zip", Path: "imports/lossy"}
+	if err := storage.Put(ctx, upload.Path+"/0/a.zip", stravaArchive(t)); err != nil {
+		t.Fatal(err)
+	}
+	l.loseAnswerTo(upload.Name, upload.Path)
+
+	if err := jobs.QueueImport(ctx, upload); err != nil {
+		t.Fatal(err)
+	}
+	l.assertLost(t)
+
+	imports, err := model.Query[models.Import]().WhereEq("user_id", user.ID).Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(imports) != 1 {
+		t.Fatalf("%d imports, want 1", len(imports))
+	}
+	assertImported(t, imports[0], models.ImportDone, 5, 0, 0)
+}
