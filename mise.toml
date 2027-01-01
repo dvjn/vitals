@@ -3,7 +3,7 @@ air = "1.69.0"
 "github:laravel/cli-releases" = "0.5.5"
 go = "1.27.5"
 java = "temurin-21.0.13.1+2.0.LTS"
-node = "24.23.0"
+node = "24.24.0"
 
 # Local SSO through the mock provider (mise run dev:sso).
 [env]
