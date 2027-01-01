@@ -292,6 +292,58 @@ func TestMCPGoesFromAnOverviewDownToARecord(t *testing.T) {
 	}
 }
 
+func TestMCPTellsANapFromANightHoweverItsAskedFor(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	storeRowsFrom(t, client, user.ID, "google_health",
+		googleSleep("doze", "2026-03-02T00:30:00Z", "2026-03-02T01:30:00Z", "55"),
+		googleSleep("night", "2026-03-02T03:00:00Z", "2026-03-02T10:00:00Z", "400"),
+		googleSleep("late", "2026-03-02T17:00:00Z", "2026-03-02T23:55:00Z", "405"))
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneSleep("doze again", "2026-03-02T00:30:00Z", "2026-03-02T01:30:00Z", "2026-03-02T00:45:00Z"),
+		phoneSleep("night again", "2026-03-02T03:00:00Z", "2026-03-02T10:00:00Z", "2026-03-02T05:00:00Z"),
+		// The other source has it end on the day after.
+		phoneSleep("late again", "2026-03-02T17:00:00Z", "2026-03-03T00:05:00Z", "2026-03-02T20:00:00Z"))
+	session := mcpSession(t, client, readToken(t, client, user.ID))
+
+	type item struct {
+		RecordID int64 `json:"record_id"`
+		Start    string
+		Nap      bool
+		Copies   []struct {
+			RecordID int64 `json:"record_id"`
+		}
+	}
+	naps := map[string]bool{"2026-03-02T00:30:00+00:00": true, "2026-03-02T03:00:00+00:00": true, "2026-03-02T17:00:00+00:00": false}
+	var listed int
+	args := map[string]any{"limit": 1, "timezone": "UTC"}
+	for {
+		page := callTool[struct {
+			Sleeps []item
+			Next   string
+		}](t, client, session, "list_sleep", args)
+		for _, s := range page.Sleeps {
+			listed++
+			if s.Nap != naps[s.Start] || len(s.Copies) != 1 {
+				t.Errorf("listed %+v, want nap %v and a copy", s, naps[s.Start])
+			}
+			for _, id := range []int64{s.RecordID, s.Copies[0].RecordID} {
+				record := callTool[struct{ Sleep item }](t, client, session, "get_record", map[string]any{"record_id": id, "timezone": "UTC"})
+				if record.Sleep.RecordID != id || record.Sleep.Nap != naps[s.Start] || len(record.Sleep.Copies) != 1 {
+					t.Errorf("record %d of the sleep at %s = %+v, want nap %v", id, s.Start, record.Sleep, naps[s.Start])
+				}
+			}
+		}
+		if page.Next == "" {
+			break
+		}
+		args["to"] = page.Next
+	}
+	if listed != len(naps) {
+		t.Errorf("%d sleeps listed, want %d", listed, len(naps))
+	}
+}
+
 func TestMCPAggregatesReadEachDayFromOneOrigin(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)

@@ -61,18 +61,27 @@ func copyItems(copies []measures.Session) []copyItem {
 func sleepItems(sleeps []measures.Occasion, nights map[string]measures.Occasion, loc *time.Location) []sleepItem {
 	out := make([]sleepItem, 0, len(sleeps))
 	for _, o := range sleeps {
-		item := sleepItem{RecordID: o.RecordID, Date: o.End.In(loc).Format(time.DateOnly), Start: clock(o.Start, loc), End: clock(o.End, loc),
-			Asleep: rounded(o.AsleepMinutes), Source: o.Source, Origin: o.Origin, Copies: copyItems(o.Copies)}
-		if len(o.StageMinutes) > 0 {
-			item.Stages = map[string]float64{}
-			for stage, minutes := range o.StageMinutes {
-				item.Stages[stage] = round(minutes)
-			}
-		}
-		item.Nap = nights[item.Date].RecordID != o.RecordID
-		out = append(out, item)
+		out = append(out, sleepItemOf(o, isNap(o.Session, nights, loc), loc))
 	}
 	return out
+}
+
+func sleepItemOf(o measures.Occasion, nap bool, loc *time.Location) sleepItem {
+	item := sleepItem{RecordID: o.RecordID, Date: o.End.In(loc).Format(time.DateOnly), Start: clock(o.Start, loc), End: clock(o.End, loc),
+		Asleep: rounded(o.AsleepMinutes), Nap: nap, Source: o.Source, Origin: o.Origin, Copies: copyItems(o.Copies)}
+	if len(o.StageMinutes) > 0 {
+		item.Stages = map[string]float64{}
+		for stage, minutes := range o.StageMinutes {
+			item.Stages[stage] = round(minutes)
+		}
+	}
+	return item
+}
+
+// isNap says whether another sleep was the night of the day a sleep ended on.
+// The sleep is its occasion's preferred record, as nights hold only those.
+func isNap(s measures.Session, nights map[string]measures.Occasion, loc *time.Location) bool {
+	return nights[s.End.In(loc).Format(time.DateOnly)].RecordID != s.RecordID
 }
 
 // recordedBy says whether a source and origin recorded the sleep or workout,
@@ -112,12 +121,17 @@ func (t tools) listSleep(ctx context.Context, in sleepInput) (sleepOutput, error
 	if err != nil {
 		return out, err
 	}
-	all, err := t.sleeps(ctx, from, to)
+	// Which sleep is a day's night takes the whole day, and a page may end
+	// partway through one.
+	lastDay := measures.Midnight(to.Add(-time.Nanosecond).In(loc))
+	all, err := t.sleeps(ctx, measures.Midnight(from.In(loc)), measures.NextDay(lastDay))
 	if err != nil {
 		return out, err
 	}
 	nights := measures.Nights(all, loc)
-	kept := slices.DeleteFunc(all, func(o measures.Occasion) bool { return !recordedBy(o, in.Source, "") })
+	kept := slices.DeleteFunc(all, func(o measures.Occasion) bool {
+		return o.End.Before(from) || !o.End.Before(to) || !recordedBy(o, in.Source, "")
+	})
 	if len(kept) > limit {
 		kept = kept[:limit]
 		out.Next = kept[limit-1].End.UTC().Format(time.RFC3339Nano)
