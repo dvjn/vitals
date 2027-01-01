@@ -22,7 +22,7 @@ type Track struct {
 	// box: north up, its longer side spanning 0 to 1, centred on the shorter.
 	Route [][2]float64 `json:"route,omitempty"`
 	// HeartRate and Speed (m/s) are averages over SeriesPoints equal slices of
-	// the activity's time; a slice without a sample takes its neighbour's.
+	// the series' time; a slice without a sample takes its neighbour's.
 	HeartRate []float64 `json:"heart_rate,omitempty"`
 	Speed     []float64 `json:"speed,omitempty"`
 }
@@ -46,8 +46,10 @@ func emptyPoint() point {
 
 func (p point) hasPosition() bool { return !math.IsNaN(p.lat) && !math.IsNaN(p.lon) }
 
-// ReadTrack draws the track of an activity file of the format.
-func ReadTrack(format string, data []byte) (*Track, error) {
+// ReadTrack draws the track of an activity file of the format. Its series are
+// of the time from one moment to another, or of all its points' when those are
+// zero.
+func ReadTrack(format string, data []byte, from, to time.Time) (*Track, error) {
 	var (
 		points []point
 		err    error
@@ -64,10 +66,14 @@ func ReadTrack(format string, data []byte) (*Track, error) {
 		return nil, err
 	}
 	fillDistance(points)
+	if from.IsZero() {
+		from, to = timesOf(points)
+	}
+	of := timeSlices(points, from, to)
 	return &Track{
 		Route:     route(points),
-		HeartRate: series(points, func(p point) float64 { return p.hr }),
-		Speed:     speeds(points),
+		HeartRate: series(points, of, func(p point) float64 { return p.hr }),
+		Speed:     speeds(points, of),
 	}, nil
 }
 
@@ -255,10 +261,8 @@ func route(points []point) [][2]float64 {
 	return out
 }
 
-// timeSlices splits the activity's time into SeriesPoints equal slices and gives
-// each point's slice, or nil when the points don't span any time.
-func timeSlices(points []point) []int {
-	var first, last time.Time
+// timesOf is the times of the first and last points.
+func timesOf(points []point) (first, last time.Time) {
 	for _, p := range points {
 		if p.at.IsZero() {
 			continue
@@ -270,13 +274,19 @@ func timeSlices(points []point) []int {
 			last = p.at
 		}
 	}
+	return first, last
+}
+
+// timeSlices splits a stretch of time into SeriesPoints equal slices and gives
+// each point's slice, -1 for one outside it, or nil when it has no length.
+func timeSlices(points []point, first, last time.Time) []int {
 	span := last.Sub(first)
 	if span <= 0 {
 		return nil
 	}
 	of := make([]int, len(points))
 	for i, p := range points {
-		if p.at.IsZero() {
+		if p.at.IsZero() || p.at.Before(first) || p.at.After(last) {
 			of[i] = -1
 			continue
 		}
@@ -286,8 +296,7 @@ func timeSlices(points []point) []int {
 }
 
 // series averages a value over each slice of time.
-func series(points []point, value func(point) float64) []float64 {
-	of := timeSlices(points)
+func series(points []point, of []int, value func(point) float64) []float64 {
 	if of == nil {
 		return nil
 	}
@@ -302,8 +311,7 @@ func series(points []point, value func(point) float64) []float64 {
 }
 
 // speeds is each slice's distance over its time, in m/s.
-func speeds(points []point) []float64 {
-	of := timeSlices(points)
+func speeds(points []point, of []int) []float64 {
 	if of == nil {
 		return nil
 	}

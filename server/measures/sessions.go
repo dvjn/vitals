@@ -83,6 +83,9 @@ type Session struct {
 	// UTCOffset is the seconds east of UTC it was lived at, when known.
 	UTCOffset *int
 	Origin    string
+	// FitTimes says the start and end are a Google Fit session's, and not its
+	// own file's.
+	FitTimes bool
 	Details
 }
 
@@ -601,6 +604,28 @@ type Occasion struct {
 func Sessions(ctx context.Context, userID int64, sessionType string, from, to time.Time) ([]Occasion, error) {
 	// A day either side holds the whole of any that crosses an end, so what
 	// is a copy of what doesn't depend on the range.
+	first, last := from.AddDate(0, 0, -2), to.AddDate(0, 0, 1)
+	sessions, err := recordedSessions(ctx, userID, sessionType, `starts_at >= ? and starts_at < ?`, first, last)
+	if err != nil {
+		return nil, err
+	}
+	if sessionType == Workout {
+		if sessions, err = withFitTimes(ctx, userID, sessions, first, last); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]Occasion, 0, len(sessions))
+	for _, o := range link(sessions) {
+		if o.End.After(from) && o.Start.Before(to) || o.Start.Equal(from) {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// recordedSessions is a person's records of sleeps or workouts that a
+// condition holds for, newest first.
+func recordedSessions(ctx context.Context, userID int64, sessionType, where string, args ...any) ([]Session, error) {
 	rows, err := db.Select[struct {
 		Source     string
 		Kind       string
@@ -615,9 +640,9 @@ func Sessions(ctx context.Context, userID int64, sessionType string, from, to ti
 	}](ctx, `
 		select source, kind, external_id, record_id, recorded_at, starts_at, ends_at, utc_offset, origin, details
 		from recorded_sessions
-		where user_id = ? and type = ? and starts_at >= ? and starts_at < ?
+		where user_id = ? and type = ? and `+where+`
 		order by starts_at desc, id`,
-		userID, sessionType, from.AddDate(0, 0, -2), to.AddDate(0, 0, 1))
+		append([]any{userID, sessionType}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -627,13 +652,65 @@ func Sessions(ctx context.Context, userID int64, sessionType string, from, to ti
 			RecordID: r.RecordID, RecordedAt: r.RecordedAt, Start: r.StartsAt, End: r.EndsAt, UTCOffset: r.UtcOffset,
 			Origin: r.Origin, Details: r.Details.V})
 	}
-	out := make([]Occasion, 0, len(sessions))
-	for _, o := range link(sessions) {
-		if o.End.After(from) && o.Start.Before(to) || o.Start.Equal(from) {
-			out = append(out, o)
+	return sessions, nil
+}
+
+// withFitTimes gives each Google Fit file the start and end of the session
+// it's of, since its track may begin long before. The workouts are all those
+// that start in [first, last), and are again once the files have their times.
+func withFitTimes(ctx context.Context, userID int64, workouts []Session, first, last time.Time) ([]Session, error) {
+	outside := func(at time.Time) bool { return at.Before(first) || !at.Before(last) }
+	// The files of sessions in the range whose tracks begin outside it. A
+	// name has the date where the session was, within a day of UTC's.
+	files, err := recordedSessions(ctx, userID, Workout, `source = ? and kind = 'activity_file' and not (starts_at >= ? and starts_at < ?)
+		and details ->> 'file_name' like '____-__-__T%' and left(details ->> 'file_name', 10) collate "C" between ? and ?`,
+		googleTakeout, first, last, first.UTC().AddDate(0, 0, -1).Format(time.DateOnly), last.UTC().AddDate(0, 0, 1).Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
+	workouts = append(workouts, files...)
+
+	isFile := func(s Session) bool {
+		return s.Source == googleTakeout && s.Kind == "activity_file" && !s.fitFileStart().IsZero()
+	}
+	// The sessions outside the range whose files' tracks begin in it.
+	var starts []time.Time
+	for _, s := range workouts {
+		if at := s.fitFileStart(); isFile(s) && outside(at) {
+			starts = append(starts, at)
 		}
 	}
-	return out, nil
+	sessions := workouts
+	if len(starts) > 0 {
+		others, err := recordedSessions(ctx, userID, Workout, `source = ? and kind = ? and date_trunc('milliseconds', starts_at) = any(?::timestamptz[])`,
+			googleTakeout, fitSessions, starts)
+		if err != nil {
+			return nil, err
+		}
+		sessions = slices.Concat(workouts, others)
+	}
+	// The longest of those that start together.
+	started := map[int64]Session{}
+	for _, s := range sessions {
+		if at := s.Start.UnixMilli(); s.Kind == fitSessions && !s.End.Before(started[at].End) {
+			started[at] = s
+		}
+	}
+	for i, s := range workouts {
+		if of, ok := started[s.fitFileStart().UnixMilli()]; ok && isFile(s) {
+			workouts[i].Start, workouts[i].End, workouts[i].FitTimes = of.Start, of.End, true
+		}
+	}
+	return slices.DeleteFunc(workouts, func(s Session) bool { return outside(s.Start) }), nil
+}
+
+// FitFileStart is the start of the Fit session that the activity file in a
+// record's payload is of, or zero for another record.
+func FitFileStart(payload json.RawMessage) time.Time {
+	if s := activityFile(payload); s != nil {
+		return s.fitFileStart()
+	}
+	return time.Time{}
 }
 
 // Newest is the person's latest n sleeps or workouts that began before a
