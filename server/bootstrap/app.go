@@ -35,8 +35,7 @@ func Options() laravel.Options {
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// TRUSTED_PROXIES lists the addresses of a TLS proxy in front of the
-			// app, comma separated, so redirects keep https. The kernel is built
-			// before .env reaches the process environment, so read it here...
+			// app, comma separated, so redirects keep https.
 			m.TrustedProxies = config.ReadEnv(config.Root()).List("TRUSTED_PROXIES")
 
 			// MCP clients in a browser, such as an inspector, discover and

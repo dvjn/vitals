@@ -6,7 +6,6 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
-	"go.laravel.com/rate"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -50,9 +49,8 @@ func (f *SignIn) Rules() validation.Rules {
 	)
 }
 
-// Store signs in with an email and password, allowing five wrong passwords a
-// minute for each address and client. It refuses while password sign-in is
-// off.
+// Store signs in with an email and password. Laravel allows five tries a
+// minute for each email and client. It refuses while password sign-in is off.
 func Store(r *web.Request) *web.Response {
 	passwords, err := actions.LoadPasswordSignIn(r)
 	if err != nil {
@@ -66,27 +64,15 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	limit := rate.PerMinute(5)
-	key := "sign-in:" + form.Email + "|" + r.IP()
-	if _, err := rate.Check(r, key, limit); err != nil {
-		if tooMany, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
-			return web.Fail(tooMany.On("password", "Too many tries. Wait :seconds seconds."))
-		}
-		return web.Fail(err)
-	}
-
 	user, err := auth.Validate[models.User](r, form.Email, form.Password)
+	if limited, ok := errors.AsType[*web.Error](err); ok && limited.Status == http.StatusTooManyRequests {
+		return web.Invalid("password", "Too many tries. Wait "+limited.Header.Get("Retry-After")+" seconds.")
+	}
 	if err != nil {
 		return web.Fail(err)
 	}
 	if user == nil {
-		if err := rate.Hit(r, key, limit); err != nil {
-			return web.Fail(err)
-		}
 		return web.Invalid("password", "Wrong email or password.")
-	}
-	if err := rate.Clear(r, key); err != nil {
-		return web.Fail(err)
 	}
 	if err := auth.Login(r, user, true); err != nil {
 		return web.Fail(err)
