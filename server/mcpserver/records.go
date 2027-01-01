@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -268,12 +269,15 @@ func (t tools) getRecord(ctx context.Context, in recordInput) (recordOutput, err
 	if err != nil || o == nil {
 		return out, err
 	}
+	preferred := o.Session
+	leadWith(o, r.ID)
 	if o.Type == measures.Sleep {
-		sleeps, err := t.sleeps(ctx, measures.Midnight(o.End.In(loc)), measures.NextDay(measures.Midnight(o.End.In(loc))))
+		day := measures.Midnight(preferred.End.In(loc))
+		sleeps, err := t.sleeps(ctx, day, measures.NextDay(day))
 		if err != nil {
 			return out, err
 		}
-		out.Sleep = &sleepItems([]measures.Occasion{*o}, measures.Nights(sleeps, loc), loc)[0]
+		out.Sleep = new(sleepItemOf(*o, isNap(preferred, measures.Nights(sleeps, loc), loc), loc))
 		stages, err := measures.Stages(ctx, t.userID, o.Session)
 		if err != nil {
 			return out, err
@@ -298,8 +302,8 @@ func (t tools) getRecord(ctx context.Context, in recordInput) (recordOutput, err
 	return out, err
 }
 
-// occasionOf is the sleep or workout a record is of, with the record itself
-// first, or nil when it's of neither.
+// occasionOf is the sleep or workout a record is of, or nil when it's of
+// neither.
 func (t tools) occasionOf(ctx context.Context, r *warehouse.Record) (*measures.Occasion, error) {
 	sessionType := measures.SessionType(r.Source, r.Kind)
 	if sessionType == "" || r.RecordedAt == nil {
@@ -310,18 +314,22 @@ func (t tools) occasionOf(ctx context.Context, r *warehouse.Record) (*measures.O
 		return nil, err
 	}
 	for _, o := range near {
-		if o.RecordID == r.ID {
+		if o.RecordID == r.ID || slices.ContainsFunc(o.Copies, func(c measures.Session) bool { return c.RecordID == r.ID }) {
 			return &o, nil
-		}
-		for i, c := range o.Copies {
-			if c.RecordID == r.ID {
-				o.Copies[i] = o.Session
-				o.Session = c
-				return &o, nil
-			}
 		}
 	}
 	return nil, nil
+}
+
+// leadWith puts the record with the id first, and the one it takes the place
+// of among the copies.
+func leadWith(o *measures.Occasion, id int64) {
+	for i, c := range o.Copies {
+		if c.RecordID == id {
+			o.Session, o.Copies[i] = c, o.Session
+			return
+		}
+	}
 }
 
 func (t tools) heartRateDuring(ctx context.Context, from, to time.Time, loc *time.Location) (*duringItem, error) {
