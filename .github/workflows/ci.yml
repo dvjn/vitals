@@ -14,7 +14,7 @@ concurrency:
 
 env:
     # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-    MISE_VERSION: 2026.12.21
+    MISE_VERSION: 2026.12.23
     # Each job installs only the tools it uses.
     MISE_TASK_RUN_AUTO_INSTALL: false
 
