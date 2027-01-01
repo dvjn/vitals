@@ -276,10 +276,10 @@ func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][
 		if r.Civil {
 			continue
 		}
-		path, value, at, since := r.Path, `v.j`, `r.recorded_at`, from
+		path, value, at, since := r.Path, `$`, `r.recorded_at`, from
 		if r.Samples != "" {
 			// A record of many readings may begin before the range.
-			path, value, at, since = r.Samples, `v.j -> '`+r.Value+`'`, `(v.j ->> '`+r.Time+`')::timestamptz`, from.Add(-time.Hour)
+			path, value, at, since = r.Samples, r.Value, `(v.j ->> '`+r.Time+`')::timestamptz`, from.Add(-time.Hour)
 		}
 		rows, err := ByPage(ctx, func(ctx context.Context) ([]bucketRow, error) {
 			return db.Select[bucketRow](ctx, `/* `+RawTotals+` */
@@ -289,7 +289,7 @@ func raw(ctx context.Context, userID int64, m *Measure, bounds []time.Time) ([][
 				select `+at+` as at, `+r.originOf()+` as origin, x.x * ?::float8 as x
 				from raw_records r
 				cross join lateral jsonb_path_query(r.payload, ?::jsonpath, '{}', true) as v(j)
-				cross join lateral (select (jsonb_path_query_first(`+value+`, '$.double()', '{}', true) #>> '{}')::float8 as x) x
+				cross join lateral (select (jsonb_path_query_first(v.j, '`+value+`.double()', '{}', true) #>> '{}')::float8 as x) x
 				where r.user_id = ? and r.source = ? and r.kind = ? and not r.deleted
 					and r.recorded_at >= ? and r.recorded_at < ? and x.x is not null and `+IsLatest+`
 			) v

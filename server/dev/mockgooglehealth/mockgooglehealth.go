@@ -1,5 +1,5 @@
 // Package mockgooglehealth is a development-only stand-in for Google's
-// OAuth endpoints and the Google Health API (v4), built from their documented
+// OAuth endpoints and the Google Health API (v4 and v4beta), built from their documented
 // requests and responses, serving synthetic data. Anyone who can reach it is
 // approved at once.
 package mockgooglehealth
@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /revoke", s.revoke)
 	mux.HandleFunc("GET /v4/users/me/identity", s.identity)
 	mux.HandleFunc("GET /v4/users/me/dataTypes/{dataType}/dataPoints", s.list)
+	mux.HandleFunc("GET /v4beta/users/me/dataTypes/{dataType}/dataPoints", s.list)
 	return mux
 }
 
@@ -255,8 +256,10 @@ var DataTypes = map[string]Record{
 	"active-energy-burned":                Interval,
 	"active-minutes":                      Interval,
 	"active-zone-minutes":                 Interval,
+	"activity-level":                      Interval,
 	"altitude":                            Interval,
 	"distance":                            Interval,
+	"heart-rate-notification":             Interval,
 	"sedentary-period":                    Interval,
 	"steps":                               Interval,
 	"swim-lengths-data":                   Interval,
@@ -270,6 +273,11 @@ var DataTypes = map[string]Record{
 	"oxygen-saturation":                   Sample,
 	"respiratory-rate-sleep-summary":      Sample,
 	"run-vo2-max":                         Sample,
+	"running-vertical-oscillation":        Sample,
+	"skin-temperature-sensors":            Sample,
+	"speed":                               Sample,
+	"step-cadence":                        Sample,
+	"stride-length":                       Sample,
 	"vo2-max":                             Sample,
 	"weight":                              Sample,
 	"daily-heart-rate-variability":        Daily,
@@ -281,6 +289,11 @@ var DataTypes = map[string]Record{
 	"daily-vo2-max":                       Daily,
 	"exercise":                            Exercise,
 	"sleep":                               SleepSession,
+}
+
+// Beta is the data types that only v4beta serves.
+var Beta = []string{
+	"heart-rate-notification", "running-vertical-oscillation", "skin-temperature-sensors", "speed", "step-cadence", "stride-length",
 }
 
 // filterPaths is the fields a list filter may take, by record type, of
@@ -306,7 +319,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 	dataType := r.PathValue("dataType")
 	record, ok := DataTypes[dataType]
-	if !ok {
+	if !ok || slices.Contains(Beta, dataType) && !strings.HasPrefix(r.URL.Path, "/v4beta/") {
 		apiError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid data type: "+dataType, "")
 		return
 	}

@@ -9,7 +9,7 @@ A personal health warehouse. It collects activity, heart rate, sleep and other h
 - **Syncs** Google Health through its API every few hours, and the phone's Health Connect records through the Android app, history included.
 - **Imports** a Strava archive, Google Takeout zips of Google Health and Fit, and single activity files. Importing again adds only what changed.
 - **Keeps everything.** A changed record is stored as a new revision beside the old one.
-- **Lines sources up.** Steps, distance, active energy, heart rate, resting heart rate, heart rate variability, breathing rate, SpO2, weight, sleep and workouts each get one name and unit. A day comes from one device or app, so the same steps aren't counted twice, and copies of a workout or a night are listed once.
+- **Lines sources up.** Steps, distance, active energy, heart rate, resting heart rate, heart rate variability, breathing rate, SpO2, speed, cadence, weight, sleep and workouts each get one name and unit. A day comes from one device or app, so the same steps aren't counted twice, and copies of a workout or a night are listed once.
 - **Shows the latest** on Home: last night's sleep, the day's steps and heart, and recent activities with their routes. It gives no scores or advice.
 - **Answers AI assistants** at `<APP_URL>/mcp`, read-only and signed in with OAuth: overviews, comparisons and trends, down to the original record.
 - **Signs people in** with a password or an OpenID Connect provider. Each person sees only their own data.
