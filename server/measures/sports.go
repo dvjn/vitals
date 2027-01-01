@@ -20,7 +20,7 @@ func SportGroup(sport string) string {
 // "RUNNING", "Outdoor Run" and "running_treadmill", and otherwise the
 // source's own in lower case with spaces.
 func SportName(sport string) string {
-	s := strings.Join(strings.Fields(strings.ReplaceAll(strings.ToLower(sport), "_", " ")), " ")
+	s := strings.Join(strings.Fields(strings.NewReplacer("_", " ", ".", " ").Replace(strings.ToLower(sport))), " ")
 	words := " " + s
 	switch {
 	case s == "":
