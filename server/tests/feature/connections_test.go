@@ -342,6 +342,68 @@ func TestEveryDataTypeSyncsWithItsHistory(t *testing.T) {
 	}
 }
 
+func TestALinkedAccountGetsTheHistoryOfATypeItHasNotRead(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	now := client.Now()
+	seedGoogle(google, now)
+	linkGoogle(t, client.ActingAs(&user), "")
+	conn := connectionOf(t, client, user.ID)
+	// As linked when the sync didn't list these types.
+	if _, err := db.Exec(client.Context(), "update connections set cursors = cursors - array['activity-level', 'speed', 'step-cadence']"); err != nil {
+		t.Fatal(err)
+	}
+	google.Mu.Lock()
+	for _, dataType := range []string{"activity-level", "speed", "step-cadence"} {
+		google.Points[dataType] = []map[string]any{
+			mockgooglehealth.Point(dataType, now.Add(-time.Hour)), mockgooglehealth.Point(dataType, now.AddDate(-3, 0, 0)),
+		}
+	}
+	google.Refuse["step-cadence"] = http.StatusNotFound
+	clear(google.Requests)
+	google.Mu.Unlock()
+
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	for kind, want := range map[string]int{"activity_level": 2, "speed": 2, "step_cadence": 0, "steps": 2} {
+		if got := googleRecords(t, client, kind); got != want {
+			t.Errorf("%s: %d records, want %d", kind, got, want)
+		}
+	}
+	google.Mu.Lock()
+	if got := google.Requests["/v4/users/me/dataTypes/steps/dataPoints"]; got != 1 {
+		t.Errorf("%d steps requests, want the latest days' only", got)
+	}
+	clear(google.Refuse)
+	google.Mu.Unlock()
+	if conn := connectionOf(t, client, user.ID); conn.LastError == nil || !strings.HasPrefix(*conn.LastError, "Step cadence couldn't sync.") {
+		t.Errorf("last error = %v", conn.LastError)
+	}
+
+	client.Attempt(jobs.SyncConnection{ConnectionID: conn.ID}).AssertSucceeded()
+	if got := googleRecords(t, client, "step_cadence"); got != 2 {
+		t.Errorf("%d step cadences once served, want 2", got)
+	}
+}
+
+func TestSensorsReadAtOneTimeAreRecordsOfTheirOwn(t *testing.T) {
+	google, client := startMockGoogleHealth(t)
+	user := client.Create(factories.User)
+	at := client.Now().Add(-time.Hour)
+	for sensor, celsius := range map[string]float64{"SKIN_TEMPERATURE_SENSOR": 30, "INTERNAL_DEVICE_TEMPERATURE_SENSOR": 20} {
+		point := mockgooglehealth.Point("skin-temperature-sensors", at)
+		body := point["skinTemperatureSensors"].(map[string]any)
+		body["temperatureCelsius"], body["metadata"] = celsius, map[string]any{"sensorType": sensor}
+		google.Points["skin-temperature-sensors"] = append(google.Points["skin-temperature-sensors"], point)
+	}
+
+	linkGoogle(t, client.ActingAs(&user), "")
+	client.Attempt(jobs.SyncConnection{ConnectionID: connectionOf(t, client, user.ID).ID}).AssertSucceeded()
+	if got := googleRecords(t, client, "skin_temperature_sensors"); got != 2 {
+		t.Errorf("%d readings, want each sensor's", got)
+	}
+	client.AssertDatabaseCount("raw_records", 2)
+}
+
 func TestPointsTheAPICutsOffAPageAreRead(t *testing.T) {
 	google, client := startMockGoogleHealth(t)
 	user := client.Create(factories.User)

@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -104,6 +105,58 @@ func TestAMeasureHasOneUnitWhicheverSourceItCameFrom(t *testing.T) {
 	}
 	if steps := dailyOf(t, client, user.ID, "steps", "2026-03-01", "2026-03-03"); len(steps) != 0 {
 		t.Fatalf("steps = %+v", steps)
+	}
+}
+
+func TestSpeedAndCadenceAreInOneUnit(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	sample := func(at string, speed float64) map[string]any {
+		return map[string]any{"time": at, "speed": map[string]any{"metersPerSecond": speed}}
+	}
+	storeRowsFrom(t, client, user.ID, "health_connect",
+		phoneRow("speed", "s", "com.example.band", "2026-03-01T08:00:00Z", "2026-03-01T08:02:00Z", map[string]any{
+			"samples": []any{sample("2026-03-01T08:00:00Z", 2), sample("2026-03-01T08:01:00Z", 3)},
+		}))
+	storeRowsFrom(t, client, user.ID, "google_health",
+		rawRow{kind: "speed", at: "2026-03-02T08:00:00Z", payload: map[string]any{"speed": map[string]any{"millimetersPerSecond": "3250"}}},
+		rawRow{kind: "step_cadence", at: "2026-03-02T08:00:00Z", payload: map[string]any{"stepCadence": map[string]any{"stepsPerMinute": "172"}}})
+	storeRows(t, client, user.ID,
+		rawRow{kind: "health.speed", at: "2026-03-03T08:00:00Z", payload: map[string]any{"data source": "Band", "speed": "9"}},
+		rawRow{kind: "fit.speed", at: "2026-03-04T08:00:00Z", payload: map[string]any{"fitValue": []any{map[string]any{"value": map[string]any{"fpVal": 1.5}}}}})
+
+	speed := dailyOf(t, client, user.ID, "speed", "2026-03-01", "2026-03-04")
+	for date, want := range map[string]float64{"2026-03-01": 2.5, "2026-03-02": 3.25, "2026-03-03": 2.5, "2026-03-04": 1.5} {
+		if got := speed[date]; got.Count == 0 || math.Abs(got.Value(measures.Avg)-want) > 1e-9 {
+			t.Errorf("speed on %s = %+v, want %v", date, got, want)
+		}
+	}
+	if cadence := dailyOf(t, client, user.ID, "cadence", "2026-03-02", "2026-03-02")["2026-03-02"]; cadence.Count != 1 || cadence.Sum != 172 {
+		t.Errorf("cadence = %+v", cadence)
+	}
+
+	// A history stored before these were measures has them all read.
+	read := countOf(t, client, `select count(*) from measure_totals where measure in ('speed', 'cadence')`)
+	for _, query := range []string{`update measure_builds set version = 4`, `delete from measure_totals`} {
+		if _, err := db.Exec(client.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := jobs.QueueMeasures(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOf(t, client, `select count(*) from measure_totals where measure in ('speed', 'cadence')`); n != read || n == 0 {
+		t.Errorf("%d totals read after the upgrade, want %d", n, read)
+	}
+
+	from := day("2026-03-01").Add(8 * time.Hour)
+	minutes, err := measures.Between(client.Context(), user.ID, measures.Find("speed"),
+		[]time.Time{from, from.Add(time.Minute), from.Add(2 * time.Minute)}, measures.Only{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(minutes[0]) != 1 || minutes[0][0].Sum != 2 || len(minutes[1]) != 1 || minutes[1][0].Sum != 3 {
+		t.Errorf("minutes = %+v", minutes)
 	}
 }
 

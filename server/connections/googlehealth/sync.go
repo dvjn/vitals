@@ -54,9 +54,16 @@ type dataType struct {
 	Derived bool
 }
 
+// beta is the data types that only the API's beta channel, v4beta, serves.
+// Google may change or remove them without notice
+// (developers.google.com/health/about#beta-channel).
+var beta = []string{
+	"speed", "step-cadence", "stride-length", "running-vertical-oscillation", "heart-rate-notification", "skin-temperature-sensors",
+}
+
 const day = 24 * time.Hour
 
-// dataTypes is every data type of the granted read scopes that the v4 API
+// dataTypes is every data type of the granted read scopes that the API
 // lists. Each is synced only when its scope was granted.
 var dataTypes = []dataType{
 	{"steps", "steps", interval, scopeActivity, 30 * day, false},
@@ -67,12 +74,18 @@ var dataTypes = []dataType{
 	{"time-in-heart-rate-zone", "timeInHeartRateZone", interval, scopeActivity, 30 * day, false},
 	{"sedentary-period", "sedentaryPeriod", interval, scopeActivity, 90 * day, false},
 	{"altitude", "altitude", interval, scopeActivity, 90 * day, false},
+	{"activity-level", "activityLevel", interval, scopeActivity, 30 * day, false},
 	{"swim-lengths-data", "swimLengthsData", interval, scopeActivity, 365 * day, false},
 	{"vo2-max", "vo2Max", sample, scopeActivity, 365 * day, false},
 	{"run-vo2-max", "runVo2Max", sample, scopeActivity, 365 * day, false},
 	{"daily-vo2-max", "dailyVo2Max", daily, scopeActivity, 365 * day, false},
+	{"speed", "speed", sample, scopeActivity, 30 * day, false},
+	{"step-cadence", "stepCadence", sample, scopeActivity, 30 * day, false},
+	{"stride-length", "strideLength", sample, scopeActivity, 30 * day, false},
+	{"running-vertical-oscillation", "runningVerticalOscillation", sample, scopeActivity, 30 * day, false},
 	{"exercise", "exercise", exerciseSession, scopeActivity, 90 * day, false},
 	{"heart-rate", "heartRate", sample, scopeMetrics, 3 * day, false},
+	{"heart-rate-notification", "heartRateNotification", interval, scopeMetrics, 365 * day, false},
 	{"heart-rate-variability", "heartRateVariability", sample, scopeMetrics, 90 * day, false},
 	{"oxygen-saturation", "oxygenSaturation", sample, scopeMetrics, 30 * day, false},
 	{"respiratory-rate-sleep-summary", "respiratoryRateSleepSummary", sample, scopeMetrics, 365 * day, false},
@@ -81,6 +94,7 @@ var dataTypes = []dataType{
 	{"height", "height", sample, scopeMetrics, 365 * day, false},
 	{"core-body-temperature", "coreBodyTemperature", sample, scopeMetrics, 365 * day, false},
 	{"blood-glucose", "bloodGlucose", sample, scopeMetrics, 365 * day, false},
+	{"skin-temperature-sensors", "skinTemperatureSensors", sample, scopeMetrics, 30 * day, false},
 	{"daily-resting-heart-rate", "dailyRestingHeartRate", daily, scopeMetrics, 365 * day, false},
 	{"daily-heart-rate-variability", "dailyHeartRateVariability", daily, scopeMetrics, 365 * day, false},
 	{"daily-heart-rate-zones", "dailyHeartRateZones", daily, scopeMetrics, 365 * day, true},
@@ -255,6 +269,8 @@ var labels = map[string]string{
 	"active-energy-burned":                "active calories",
 	"time-in-heart-rate-zone":             "time in heart rate zones",
 	"sedentary-period":                    "sedentary time",
+	"heart-rate-notification":             "heart rate notifications",
+	"skin-temperature-sensors":            "skin temperature",
 	"swim-lengths-data":                   "swim lengths",
 	"vo2-max":                             "VO2 max",
 	"run-vo2-max":                         "running VO2 max",
@@ -375,7 +391,11 @@ func (a *api) list(ctx context.Context, t dataType, query url.Values) (page, err
 		return p, connections.ErrStopped
 	default:
 	}
-	err := a.get(ctx, "/v4/users/me/dataTypes/"+t.Name+"/dataPoints", query, &p)
+	version := "v4"
+	if slices.Contains(beta, t.Name) {
+		version = "v4beta"
+	}
+	err := a.get(ctx, "/"+version+"/users/me/dataTypes/"+t.Name+"/dataPoints", query, &p)
 	return p, err
 }
 
@@ -434,6 +454,9 @@ type observed struct {
 		Month int `json:"month"`
 		Day   int `json:"day"`
 	} `json:"date"`
+	Metadata struct {
+		SensorType string `json:"sensorType"`
+	} `json:"metadata"`
 }
 
 func (o observed) time() (time.Time, bool) {
@@ -449,13 +472,18 @@ func (o observed) time() (time.Time, bool) {
 }
 
 // key is what tells the point apart from others of its data source when it
-// has no id: its time, and its end for an interval.
+// has no id: its time, its end for an interval, and its sensor when it names
+// one, as a device's sensors are read at the same time.
 func (o observed) key() string {
 	switch {
 	case o.Interval != nil:
 		return o.Interval.StartTime.UTC().Format(time.RFC3339Nano) + "/" + o.Interval.EndTime.UTC().Format(time.RFC3339Nano)
 	case o.SampleTime != nil:
-		return o.SampleTime.PhysicalTime.UTC().Format(time.RFC3339Nano)
+		at := o.SampleTime.PhysicalTime.UTC().Format(time.RFC3339Nano)
+		if o.Metadata.SensorType != "" {
+			at += "/" + o.Metadata.SensorType
+		}
+		return at
 	case o.Date != nil:
 		return fmt.Sprintf("%04d-%02d-%02d", o.Date.Year, o.Date.Month, o.Date.Day)
 	}

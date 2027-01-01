@@ -11,12 +11,13 @@ import "strings"
 // Version is the version of the map and of what's read by it. Changing
 // either bumps it, and every person's records are then read again: only
 // those of the kinds in changed, when it lists the version.
-const Version = 4
+const Version = 5
 
 // changed is the kinds a version reads otherwise than the one before it. A
 // version that isn't here changed them all.
 var changed = map[int][]kindKey{
 	4: {{googleTakeout, fitSessions}},
+	5: {{healthConnect, "speed"}, {googleHealth, "speed"}, {googleHealth, "step_cadence"}, {googleTakeout, "health.speed"}, {googleTakeout, "fit.speed"}},
 }
 
 // changedSince is the kinds read otherwise by the versions after one, or
@@ -76,7 +77,7 @@ type Reading struct {
 	Rank int
 	// Samples is the path of the readings within a record that holds many,
 	// each with its Time field. Path is then a value's path in a record, and
-	// Value its field in a sample.
+	// Value its path in a sample.
 	Samples, Time, Value string
 }
 
@@ -142,9 +143,20 @@ var Map = []Measure{
 	}},
 	{Name: "heart_rate", Unit: "bpm", Aggregate: Avg, Readings: []Reading{
 		{Source: healthConnect, Kind: "heart_rate", Path: "$.samples[*].beatsPerMinute", Factor: 1, Origins: packageName,
-			Samples: "$.samples[*]", Time: "time", Value: "beatsPerMinute"},
+			Samples: "$.samples[*]", Time: "time", Value: "$.beatsPerMinute"},
 		google("heart_rate", "$.heartRate.beatsPerMinute"),
 		takeout("heart_rate", "beats per minute"),
+	}},
+	{Name: "speed", Unit: "m/s", Aggregate: Avg, Readings: []Reading{
+		{Source: healthConnect, Kind: "speed", Path: "$.samples[*].speed.metersPerSecond", Factor: 1, Origins: packageName,
+			Samples: "$.samples[*]", Time: "time", Value: "$.speed.metersPerSecond"},
+		google("speed", "$.speed.millimetersPerSecond").times(0.001),
+		// An export has km/h.
+		takeout("speed", "speed").times(1 / 3.6),
+		{Source: googleTakeout, Kind: "fit.speed", Path: "$.fitValue[*].value.fpVal", Factor: 1, Origins: fitStream},
+	}},
+	{Name: "cadence", Unit: "steps/min", Aggregate: Avg, Readings: []Reading{
+		google("step_cadence", "$.stepCadence.stepsPerMinute"),
 	}},
 	{Name: "resting_heart_rate", Unit: "bpm", Aggregate: Avg, Readings: []Reading{
 		google("daily_resting_heart_rate", "$.dailyRestingHeartRate.beatsPerMinute"),

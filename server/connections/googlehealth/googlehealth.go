@@ -1,5 +1,5 @@
 // Package googlehealth syncs a person's data from the Google Health API
-// (health.googleapis.com/v4) into the raw store, by polling: each data
+// (health.googleapis.com) into the raw store, by polling: each data
 // type's full history once, read back in windows, then its trailing days on
 // every sync, since the API can't list what changed since a time.
 package googlehealth
