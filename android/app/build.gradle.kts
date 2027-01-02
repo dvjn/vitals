@@ -5,7 +5,7 @@ plugins {
 }
 
 // The release's version, for the server and the app alike, bumped by release-please.
-val version = "0.2.0" // x-release-please-version
+val version = "0.2.1" // x-release-please-version
 
 // The key release builds are signed with. Without it they're unsigned.
 val keystore = providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull?.takeIf { it.isNotEmpty() }
