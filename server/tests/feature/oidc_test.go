@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -54,6 +55,18 @@ func TestSigningInProvisionsAnAccount(t *testing.T) {
 	client.Get("/").AssertOK().AssertInertia("Home").AssertProp("user.name", "Priya Shah").AssertProp("user.admin", false)
 	client.AssertDatabaseHas("users", db.Values{"email": "priya@example.test", "password": nil})
 	client.AssertDatabaseHas("user_identities", db.Values{"issuer": issuer, "subject": "priya"})
+}
+
+func TestSigningInThroughSSOOutlivesAnIdleSession(t *testing.T) {
+	issuer := startMockSSO(t)
+	client := tests.New(t, oidcEnv(issuer, "true"))
+	client.Get(signInAtProvider(t, client, issuer, "alex")).AssertRedirect("/")
+
+	client.Travel(30 * 24 * time.Hour)
+	client.Get("/").AssertOK().AssertAuthenticated()
+
+	client.Post("/logout", nil).AssertGuest()
+	client.Get("/").AssertRedirect("/login").AssertGuest()
 }
 
 func TestTheFirstAccountMadeBySSOIsAnAdmin(t *testing.T) {

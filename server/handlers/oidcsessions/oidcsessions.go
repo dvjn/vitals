@@ -122,7 +122,7 @@ func Store(r *web.Request) *web.Response {
 	if user == nil {
 		return web.Abort(http.StatusForbidden)
 	}
-	if err := auth.Login(r, user, false); err != nil {
+	if err := auth.Login(r, user, true); err != nil {
 		return web.Fail(err)
 	}
 
